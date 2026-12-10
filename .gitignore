@@ -1,0 +1,6 @@
+bin/
+obj/
+*.user
+*.suo
+.vs/
+src/BimViewer.Web/App_Data/

@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark light">
+  <title>ParanaBIM — Visualizador BIM 2D/3D (IFC &amp; NWC)</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230284c7' stroke-width='2'%3E%3Cpath d='M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/css/app.css?v=10">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/lib/three/three.module.js",
+      "three/addons/controls/OrbitControls.js": "/lib/three/controls/OrbitControls.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="app-shell" class="app-shell">
+    <!-- Top Engineering Toolbar -->
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+            <path d="M2 17l10 5 10-5"></path>
+            <path d="M2 12l10 5 10-5"></path>
+          </svg>
+        </span>
+        <div class="brand-text">
+          <h1>ParanaBIM</h1>
+          <span class="brand-subtitle">Workspace BIM 2D/3D · IFC &amp; NWC</span>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <label class="visually-hidden" for="model-select">Biblioteca de arquivos no servidor</label>
+        <select id="model-select" class="model-select" aria-label="Selecionar arquivo salvo para adicionar à cena">
+          <option value="">Biblioteca vazia</option>
+        </select>
+        <button type="button" id="btn-add-from-library" class="btn btn-ghost" title="Adicionar o arquivo selecionado aos blocos visíveis na cena">
+          + Cena
+        </button>
+        <button type="button" id="btn-delete-selected" class="btn btn-icon btn-danger-ghost" title="Excluir arquivo selecionado do servidor" aria-label="Excluir arquivo selecionado do servidor">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+            <path d="M10 11v6M14 11v6"></path>
+          </svg>
+        </button>
+        <button type="button" id="btn-open-library" class="btn btn-ghost" commandfor="library-dialog" command="show-modal" title="Gerenciar e limpar arquivos salvos no servidor">
+          Arquivos <span id="library-count-badge" class="summary-badge">0</span>
+        </button>
+
+        <input
+          type="file"
+          id="bim-file-input"
+          class="visually-hidden"
+          multiple
+          accept=".ifc,.ifczip,.nwc,.nwd,.nwf"
+          aria-label="Selecionar um ou mais arquivos IFC ou NWC">
+        <button type="button" id="btn-upload" class="btn btn-primary" title="Carregar um ou vários arquivos .ifc ou .nwc simultaneamente">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
+          <span>+ Subir</span>
+        </button>
+
+        <div class="btn-group" role="group" aria-label="Modelos de demonstração">
+          <button type="button" id="btn-demo-ifc" class="btn btn-ghost" title="Adicionar prédio residencial de demonstração em IFC4">
+            Demo .IFC
+          </button>
+          <button type="button" id="btn-demo-nwc" class="btn btn-ghost" title="Adicionar galpão técnico de demonstração em Navisworks NWC">
+            Demo .NWC
+          </button>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div class="segmented" role="group" aria-label="Modo de visualização">
+          <button type="button" id="btn-mode-3d" class="seg-btn active" aria-pressed="true" title="Modelo 3D completo em perspectiva">3D</button>
+          <button type="button" id="btn-mode-plan3d" class="seg-btn" aria-pressed="false" title="Planta 3D: perspectiva em corte de pavimento com sombras internas">Planta 3D</button>
+          <button type="button" id="btn-mode-2d" class="seg-btn" aria-pressed="false" title="Planta Baixa 2D ortográfica vista de topo">2D Planta</button>
+          <button type="button" id="btn-mode-2d-front" class="seg-btn" aria-pressed="false" title="Corte Frontal 2D ortográfico">2D Corte</button>
+        </div>
+
+        <button
+          type="button"
+          id="btn-gemini-toggle"
+          class="btn btn-gemini"
+          aria-controls="gemini-drawer"
+          aria-expanded="false"
+          title="Abrir Assistente Gemini IA">
+          <span id="gemini-status-dot" class="gemini-status-dot" aria-hidden="true"></span>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5Z"></path>
+          </svg>
+          <span>Gemini IA</span>
+        </button>
+
+        <button type="button" id="btn-theme" class="btn btn-icon" aria-label="Alternar tema claro/escuro" title="Alternar tema claro/escuro">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+          </svg>
+        </button>
+
+        <button type="button" id="btn-help" class="btn btn-icon" commandfor="help-dialog" command="show-modal" aria-label="Atalhos e ajuda" title="Ajuda e atalhos">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Left Panel: Blocos Carregados, Setores e Cortes -->
+    <aside id="sidebar-left" class="sidebar sidebar-left" aria-label="Controle de Blocos, Setores e Cortes">
+      <div class="sidebar-panel-header">
+        <span class="sidebar-panel-title">Navegador BIM</span>
+        <button
+          type="button"
+          id="btn-collapse-left"
+          class="btn btn-xs btn-ghost sidebar-collapse-btn"
+          aria-controls="sidebar-left"
+          aria-expanded="true"
+          title="Recolher navegador esquerdo">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+          <span>Recolher</span>
+        </button>
+      </div>
+      <div class="panel-scroll">
+        <!-- Loaded Federated Blocks / Files -->
+        <details class="panel-section" open>
+          <summary>
+            <span>Blocos Carregados</span>
+            <span id="blocks-count-badge" class="summary-badge">0</span>
+          </summary>
+          <div class="panel-body">
+            <div class="quick-actions-row">
+              <button type="button" id="btn-blocks-add" class="btn btn-xs btn-primary-soft">+ Adicionar</button>
+              <button type="button" id="btn-blocks-show-all" class="btn btn-xs">Mostrar Todos</button>
+              <button type="button" id="btn-blocks-hide-all" class="btn btn-xs">Esconder Todos</button>
+            </div>
+            <ul id="block-list" class="block-list" aria-label="Arquivos BIM carregados na cena">
+              <li class="empty-hint">Nenhum arquivo na cena. Suba um ou mais arquivos .ifc / .nwc.</li>
+            </ul>
+          </div>
+        </details>
+
+        <!-- Sectors / Disciplines -->
+        <details class="panel-section" open>
+          <summary>Setores &amp; Disciplinas</summary>
+          <div class="panel-body">
+            <div class="quick-actions-row">
+              <button type="button" id="btn-sectors-all" class="btn btn-xs">Mostrar Todos</button>
+              <button type="button" id="btn-sectors-none" class="btn btn-xs">Ocultar Todos</button>
+              <button type="button" id="btn-xray-mep" class="btn btn-xs btn-accent" aria-pressed="false" title="Deixa estrutura e alvenaria translúcidas para destacar elétrica e hidráulica">
+                Destacar Instalações
+              </button>
+            </div>
+
+            <div class="field-row">
+              <label for="color-mode-select">Esquema de cores</label>
+              <select id="color-mode-select" class="compact-select">
+                <option value="sector">Cores por Setor (Disciplina)</option>
+                <option value="original">Cores Originais do Modelo</option>
+                <option value="block">Cores por Bloco / Arquivo</option>
+                <option value="technical">Modo Técnico Monocromático</option>
+              </select>
+            </div>
+
+            <ul id="sector-list" class="sector-list" aria-label="Lista de setores BIM">
+              <li class="empty-hint">Carregue um arquivo .ifc ou .nwc para listar os setores.</li>
+            </ul>
+          </div>
+        </details>
+
+        <!-- Layer Slicing & Section Box -->
+        <details class="panel-section" open>
+          <summary>Corte em Camadas &amp; Seção</summary>
+          <div class="panel-body">
+            <div class="quick-actions-row">
+              <button type="button" id="btn-slice-reset" class="btn btn-xs">Resetar Cortes</button>
+              <label class="inline-toggle">
+                <input type="checkbox" id="chk-section-guide" checked>
+                <span>Plano &amp; Caixa guia</span>
+              </label>
+            </div>
+
+            <div class="custom-clip-box">
+              <div class="custom-clip-header">
+                <span class="custom-clip-title">Orientação Eixos X, Y, Z (°)</span>
+                <button type="button" id="btn-pick-clip-face" class="btn btn-xs btn-primary-soft" aria-pressed="false" title="Clique em uma parede/face da edificação (ex.: a 30°) para alinhar os eixos X, Y, Z do corte ao mesmo ângulo">🎯 Capturar Face</button>
+              </div>
+              <p id="clip-axes-hint" class="custom-clip-hint">Edite os eixos X, Y, Z abaixo ou capture o ângulo clicando na face do objeto.</p>
+
+              <div class="angle-presets-row" aria-label="Ângulos rápidos no eixo Z">
+                <button type="button" class="mini-btn" data-rot-z="-30">-30°</button>
+                <button type="button" class="mini-btn" data-rot-z="0">0°</button>
+                <button type="button" class="mini-btn" data-rot-z="30">30°</button>
+                <button type="button" class="mini-btn" data-rot-z="45">45°</button>
+                <button type="button" class="mini-btn" data-rot-z="60">60°</button>
+              </div>
+
+              <div class="slice-group">
+                <div class="slice-header">
+                  <label for="num-rot-z">Eixo Z — Giro Planta (°)</label>
+                  <div class="angle-num-wrap">
+                    <input type="number" id="num-rot-z" class="clip-num-input" min="-180" max="180" step="0.5" value="0" aria-label="Rotação do eixo Z dos planos de corte em graus">
+                    <span class="unit-deg">°</span>
+                  </div>
+                </div>
+                <input type="range" id="range-rot-z" min="-180" max="180" step="0.5" value="0" aria-label="Slider de rotação Z da caixa de corte">
+              </div>
+
+              <div class="slice-group">
+                <div class="slice-header">
+                  <label for="num-rot-x">Eixo X — Inclinação (°)</label>
+                  <div class="angle-num-wrap">
+                    <input type="number" id="num-rot-x" class="clip-num-input" min="-90" max="90" step="0.5" value="0" aria-label="Rotação do eixo X dos planos de corte em graus">
+                    <span class="unit-deg">°</span>
+                  </div>
+                </div>
+                <input type="range" id="range-rot-x" min="-90" max="90" step="0.5" value="0" aria-label="Slider de inclinação X da caixa de corte">
+              </div>
+
+              <div class="slice-group">
+                <div class="slice-header">
+                  <label for="num-rot-y">Eixo Y — Tombamento (°)</label>
+                  <div class="angle-num-wrap">
+                    <input type="number" id="num-rot-y" class="clip-num-input" min="-90" max="90" step="0.5" value="0" aria-label="Rotação do eixo Y dos planos de corte em graus">
+                    <span class="unit-deg">°</span>
+                  </div>
+                </div>
+                <input type="range" id="range-rot-y" min="-90" max="90" step="0.5" value="0" aria-label="Slider de tombamento Y da caixa de corte">
+              </div>
+
+              <div class="custom-clip-actions">
+                <button type="button" id="btn-clip-align-cam" class="btn btn-xs" title="Alinhar câmera aos eixos X, Y, Z rotacionados">👁 Ver Alinhado</button>
+                <button type="button" id="btn-clip-reset-angles" class="btn btn-xs btn-ghost" title="Voltar eixos X, Y, Z para 0°">↺ Zerar Ângulos</button>
+              </div>
+            </div>
+
+            <div class="slice-group">
+              <div class="slice-header">
+                <span>Corte Horizontal Topo (Z Max)</span>
+                <output id="out-z-max" for="range-z-max">—</output>
+              </div>
+              <input type="range" id="range-z-max" min="-10" max="30" step="0.05" value="30" aria-label="Corte horizontal superior Z máximo">
+            </div>
+
+            <div class="slice-group">
+              <div class="slice-header">
+                <span>Corte Horizontal Base (Z Min)</span>
+                <output id="out-z-min" for="range-z-min">—</output>
+              </div>
+              <input type="range" id="range-z-min" min="-10" max="30" step="0.05" value="-10" aria-label="Corte horizontal inferior Z mínimo">
+            </div>
+
+            <div class="slice-group">
+              <div class="slice-header">
+                <span>Corte Longitudinal (X Max)</span>
+                <output id="out-x-max" for="range-x-max">—</output>
+              </div>
+              <input type="range" id="range-x-max" min="-20" max="20" step="0.05" value="20" aria-label="Corte longitudinal X máximo">
+            </div>
+
+            <div class="slice-group">
+              <div class="slice-header">
+                <span>Corte Longitudinal (X Min)</span>
+                <output id="out-x-min" for="range-x-min">—</output>
+              </div>
+              <input type="range" id="range-x-min" min="-20" max="20" step="0.05" value="-20" aria-label="Corte longitudinal X mínimo">
+            </div>
+
+            <div class="slice-group">
+              <div class="slice-header">
+                <span>Corte Transversal Frente (Y Max)</span>
+                <output id="out-y-max" for="range-y-max">—</output>
+              </div>
+              <input type="range" id="range-y-max" min="-20" max="20" step="0.05" value="20" aria-label="Corte transversal frontal Y máximo">
+            </div>
+
+            <div class="slice-group">
+              <div class="slice-header">
+                <span>Corte Transversal Fundo (Y Min)</span>
+                <output id="out-y-min" for="range-y-min">—</output>
+              </div>
+              <input type="range" id="range-y-min" min="-20" max="20" step="0.05" value="-20" aria-label="Corte transversal traseiro Y mínimo">
+            </div>
+
+            <div class="slice-group">
+              <div class="slice-header">
+                <span>Explodir Camadas por Setor</span>
+                <output id="out-explode" for="range-explode">0.0 m</output>
+              </div>
+              <input type="range" id="range-explode" min="0" max="12" step="0.2" value="0" aria-label="Separar verticalmente as camadas por setor">
+            </div>
+
+            <div id="levels-block" class="levels-block">
+              <h3>Pavimentos / Níveis</h3>
+              <ul id="level-list" class="level-list">
+                <li class="empty-hint">Nenhum pavimento detectado ainda.</li>
+              </ul>
+            </div>
+          </div>
+        </details>
+      </div>
+    </aside>
+
+    <!-- Main 3D/2D Viewport -->
+    <main class="viewport-stage" id="viewport-stage">
+      <canvas id="bim-canvas" aria-label="Área de visualização BIM 2D e 3D"></canvas>
+
+      <!-- Live 3D-projected floating dimension badges (e.g. 2.20 m, 0.20 m, 14.50 m²) -->
+      <div id="dimension-labels-layer" class="dimension-labels-layer" aria-hidden="true"></div>
+
+      <!-- Left Vertical CAD/BIM Toolbox Rail -->
+      <nav id="viewport-rail" class="viewport-rail" aria-label="Caixa de ferramentas rápidas de medição e visualização">
+        <div class="rail-group">
+          <button type="button" class="rail-btn active" data-rail-mode="off" aria-pressed="true" title="Selecionar e inspecionar elemento (Esc)" aria-label="Selecionar elemento">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M5 3l14 9-7 2-3 7-4-18z"></path>
+            </svg>
+          </button>
+          <button type="button" class="rail-btn" id="btn-rail-info" title="Focar propriedades do elemento selecionado" aria-label="Informações do elemento">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9">
+              <circle cx="12" cy="12" r="9"></circle>
+              <line x1="12" y1="16" x2="12" y2="11"></line>
+              <circle cx="12" cy="8" r="0.6" fill="currentColor"></circle>
+            </svg>
+          </button>
+        </div>
+
+        <span class="rail-sep" aria-hidden="true"></span>
+
+        <div class="rail-group">
+          <button type="button" class="rail-btn" data-calc-tool="ruler" aria-pressed="false" title="Trena / Régua (2 pontos) — clique no modelo para medir distância na tela (M)" aria-label="Ativar trena para medir distância">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M21 7L7 21l-4-4L17 3l4 4z"></path>
+              <path d="M14 6l2 2M11 9l2 2M8 12l2 2"></path>
+            </svg>
+          </button>
+          <button type="button" class="rail-btn" data-calc-tool="element" aria-pressed="false" title="Cotas do Elemento — clique em uma viga, parede ou laje para mostrar altura, espessura, comprimento e m² na tela" aria-label="Ativar cotas automáticas do elemento">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M4 8V5h16v3"></path>
+              <path d="M12 5v14"></path>
+              <path d="M4 16v3h16v-3"></path>
+            </svg>
+          </button>
+          <button type="button" class="rail-btn" data-calc-tool="area" aria-pressed="false" title="Calcular Área (m²) — clique 3 ou mais pontos sobre piso, parede ou cobertura" aria-label="Ativar cálculo de área em metros quadrados">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9">
+              <polygon points="5 6 19 4 20 18 4 19"></polygon>
+              <circle cx="5" cy="6" r="1.3" fill="currentColor"></circle>
+              <circle cx="19" cy="4" r="1.3" fill="currentColor"></circle>
+              <circle cx="20" cy="18" r="1.3" fill="currentColor"></circle>
+              <circle cx="4" cy="19" r="1.3" fill="currentColor"></circle>
+            </svg>
+          </button>
+          <button type="button" class="rail-btn" data-calc-tool="box" aria-pressed="false" title="Caixa / Volume (L × P × H e m³) — clique 2 ou 3 pontos" aria-label="Ativar cálculo de caixa e volume">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"></path>
+              <path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"></path>
+            </svg>
+          </button>
+          <button type="button" class="rail-btn" id="btn-rail-clip-face" aria-pressed="false" title="Alinhar Eixos do Corte X/Y/Z — clique em uma face da edificação (ex.: a 30°) para girar os cortes no mesmo ângulo" aria-label="Alinhar eixos de corte na face de um elemento">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M4 19L19 4"></path>
+              <polygon points="7 5 19 4 18 16" stroke-dasharray="2 2"></polygon>
+              <circle cx="12" cy="11" r="1.9" fill="currentColor"></circle>
+            </svg>
+          </button>
+        </div>
+
+        <span class="rail-sep" aria-hidden="true"></span>
+
+        <div class="rail-group">
+          <button type="button" class="rail-btn" id="btn-rail-fit" title="Enquadrar modelo na tela (F)" aria-label="Enquadrar modelo">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path>
+              <circle cx="12" cy="12" r="2.2"></circle>
+            </svg>
+          </button>
+          <button type="button" class="rail-btn" id="btn-rail-hide-el" title="Esconder elemento selecionado" aria-label="Esconder elemento selecionado">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.77 21.77 0 0 1 5.06-5.94"></path>
+              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.8 21.8 0 0 1-2.16 3.19"></path>
+              <line x1="2" y1="2" x2="22" y2="22"></line>
+            </svg>
+          </button>
+          <button type="button" class="rail-btn" id="btn-rail-show-all-el" title="Mostrar todos os elementos ocultos" aria-label="Mostrar elementos ocultos">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+          </button>
+          <button type="button" class="rail-btn" id="btn-rail-shot" title="Baixar captura de tela (PNG)" aria-label="Capturar imagem da vista atual">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+              <circle cx="12" cy="13" r="4"></circle>
+            </svg>
+          </button>
+        </div>
+
+        <span class="rail-sep" aria-hidden="true"></span>
+
+        <div class="rail-group">
+          <button type="button" class="rail-btn rail-btn-danger" id="btn-rail-clear" title="Limpar todas as cotas e medições da tela" aria-label="Limpar medições da tela">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+              <path d="M10 11v6M14 11v6"></path>
+              <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+            </svg>
+          </button>
+        </div>
+      </nav>
+
+      <!-- 3D Orientation Compass Gizmo (Top-Right) -->
+      <div class="compass-widget" aria-label="Bússola de orientação 3D">
+        <svg id="compass-svg" viewBox="-46 -46 92 92" width="84" height="84" aria-hidden="true">
+          <circle cx="0" cy="0" r="41" class="compass-ring"></circle>
+          <g id="compass-axes"></g>
+        </svg>
+        <div class="compass-quick">
+          <button type="button" class="compass-btn" data-cam="top" title="Alinhar ao Topo">Z</button>
+          <button type="button" class="compass-btn" data-cam="front" title="Alinhar à Frente">Y</button>
+          <button type="button" class="compass-btn" data-cam="side" title="Alinhar à Lateral">X</button>
+        </div>
+      </div>
+
+      <!-- Floating Handle to Expand Left Sidebar when Collapsed -->
+      <button
+        type="button"
+        id="btn-expand-left"
+        class="left-edge-handle"
+        aria-controls="sidebar-left"
+        aria-expanded="false"
+        title="Expandir navegador esquerdo"
+        hidden>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="9 18 15 12 9 6"></polyline>
+        </svg>
+        <span>Navegador</span>
+      </button>
+
+      <!-- Floating Handle to Expand Right Sidebar when Collapsed -->
+      <button
+        type="button"
+        id="btn-expand-right"
+        class="right-edge-handle"
+        aria-controls="sidebar-right"
+        aria-expanded="false"
+        title="Expandir menu lateral direito"
+        hidden>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="15 18 9 12 15 6"></polyline>
+        </svg>
+        <span>Painel</span>
+      </button>
+
+      <!-- Floor Cut Quick HUD (shown in Planta 3D / 2D Planta) -->
+      <div id="floor-hud" class="hud-pill floor-hud" hidden>
+        <span class="floor-hud-label">Cota de Corte:</span>
+        <button type="button" id="btn-cut-down" class="btn-inline" title="Descer plano de corte 0.25 m">-0.25m</button>
+        <strong id="floor-hud-height">1.45 m</strong>
+        <button type="button" id="btn-cut-up" class="btn-inline" title="Subir plano de corte 0.25 m">+0.25m</button>
+        <label class="visually-hidden" for="floor-hud-select">Ir para pavimento</label>
+        <select id="floor-hud-select" class="hud-select" aria-label="Selecionar pavimento para corte de planta">
+          <option value="">Pavimentos...</option>
+        </select>
+      </div>
+
+      <!-- Compact Calculation Readout HUD (appears only while measuring / calculating) -->
+      <section id="calc-toolbox" class="calc-readout-bar" hidden aria-label="Resultado da medição e quantitativos">
+        <div class="calc-bar-top">
+          <strong id="calc-active-title">Trena (2 pts)</strong>
+          <span id="calc-instruction" class="calc-bar-hint">Clique em 2 pontos no modelo</span>
+          <div class="calc-bar-actions">
+            <button type="button" id="btn-calc-finish" class="btn btn-xs btn-primary-soft" hidden>Finalizar Polígono</button>
+            <button type="button" id="btn-calc-save" class="btn btn-xs" disabled>+ Salvar</button>
+            <button type="button" id="btn-calc-clear" class="btn btn-xs">Limpar</button>
+            <button type="button" id="btn-calc-close" class="mini-btn" aria-label="Desativar ferramenta de cálculo">✕</button>
+          </div>
+        </div>
+        <div id="calc-results" class="calc-results-inline">
+          <span class="empty-hint">Clique no modelo para medir diretamente na tela.</span>
+        </div>
+        <div id="calc-saved-block" class="calc-saved-block" hidden>
+          <div class="calc-saved-header">
+            <span>Quantitativos Salvos</span>
+            <span id="calc-saved-totals" class="calc-saved-totals"></span>
+            <button type="button" id="btn-calc-clear-list" class="mini-btn">Zerar</button>
+          </div>
+          <ul id="calc-saved-list" class="calc-saved-list"></ul>
+        </div>
+      </section>
+
+      <!-- Embedded Gemini BIM Active Assistant Drawer (non-blocking) -->
+      <section id="gemini-drawer" class="gemini-drawer" hidden aria-labelledby="gemini-drawer-title">
+        <div class="gemini-drawer-header">
+          <div class="gemini-title-wrap">
+            <h2 id="gemini-drawer-title">Assistente Gemini BIM</h2>
+            <span id="gemini-mode-badge" class="gemini-mode-badge">Gemini IA</span>
+          </div>
+          <div class="gemini-header-actions">
+            <button type="button" id="btn-gemini-clear" class="btn btn-xs btn-ghost" title="Limpar conversa">Limpar</button>
+            <button type="button" id="btn-gemini-close" class="mini-btn" aria-label="Recolher assistente Gemini">✕</button>
+          </div>
+        </div>
+
+        <div class="gemini-quick-chips" aria-label="Atalhos de comando para o assistente">
+          <button type="button" class="gemini-chip" data-gemini-prompt="Analise a vista atual do modelo e aponte os principais elementos e detalhes visíveis." data-gemini-vision="true">📷 Analisar vista</button>
+          <button type="button" class="gemini-chip" data-gemini-prompt="Resuma os blocos carregados, disciplinas e quantitativos gerais do projeto.">📊 Resumir projeto</button>
+          <button type="button" class="gemini-chip" data-gemini-prompt="Ative a Planta 3D no pavimento térreo e destaque as instalações elétricas e hidráulicas.">📐 Planta 3D + MEP</button>
+          <button type="button" class="gemini-chip" data-gemini-prompt="Analise o elemento selecionado e suas medidas/propriedades BIM.">📏 Medir seleção</button>
+        </div>
+
+        <div id="gemini-messages" class="gemini-messages" role="log" aria-live="polite" aria-label="Histórico do chat Gemini">
+          <div class="gemini-msg gemini-msg-model">
+            <p class="gemini-msg-text">Olá! Sou o assistente <strong>Gemini</strong> integrado ao <strong>ParanaBIM</strong>. Posso isolar setores, cortar pavimentos, localizar e medir elementos e analisar capturas da vista 3D.</p>
+          </div>
+        </div>
+
+        <form id="gemini-form" class="gemini-composer">
+          <div class="gemini-composer-meta">
+            <label class="gemini-vision-toggle" for="chk-gemini-vision">
+              <input type="checkbox" id="chk-gemini-vision">
+              <span>Anexar captura 3D</span>
+            </label>
+            <span id="gemini-model-label" class="gemini-model-label">gemini-3.5-flash-lite</span>
+          </div>
+          <div class="gemini-input-row">
+            <label class="visually-hidden" for="gemini-input">Pergunta ou comando para o assistente Gemini</label>
+            <textarea id="gemini-input" class="gemini-input" rows="2" placeholder="Ex.: isole a elétrica, corte no térreo, busque portas..."></textarea>
+            <button type="submit" id="btn-gemini-send" class="btn btn-primary btn-sm">Enviar</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Floating Camera & Tools Bar -->
+      <div class="viewport-toolbar" role="toolbar" aria-label="Ferramentas da câmera e visualização">
+        <button type="button" class="tool-btn" data-cam="iso" title="Vista Isométrica 3D">Iso</button>
+        <button type="button" class="tool-btn" data-cam="top" title="Vista Superior (Topo)">Topo</button>
+        <button type="button" class="tool-btn" data-cam="front" title="Elevação Frontal">Frente</button>
+        <button type="button" class="tool-btn" data-cam="side" title="Elevação Lateral">Lateral</button>
+        <button type="button" class="tool-btn" id="btn-fit" title="Enquadrar blocos visíveis na tela (F)">Enquadrar</button>
+        <span class="toolbar-sep" aria-hidden="true"></span>
+        <button type="button" class="tool-btn" id="btn-shadows" aria-pressed="true" title="Ativar ou desativar sombras 3D suaves">Sombras</button>
+        <button type="button" class="tool-btn" id="btn-edges" aria-pressed="true" title="Mostrar ou ocultar arestas técnicas CAD">Arestas</button>
+        <button type="button" class="tool-btn" id="btn-grid" aria-pressed="true" title="Mostrar ou ocultar grade arquitetônica">Grade</button>
+        <button type="button" class="tool-btn" id="btn-lightweight" aria-pressed="false" title="Ativar Modo Leve para projetos pesados (shader rápido, oculta sombras e arestas pesadas)">Modo Leve</button>
+        <button type="button" class="tool-btn" id="btn-measure" aria-pressed="false" title="Ativar/desativar trena rápida na tela (M)">Trena</button>
+      </div>
+
+      <!-- Empty / Welcome Dropzone Overlay -->
+      <section id="empty-overlay" class="empty-overlay" aria-label="Carregar modelos BIM">
+        <div class="drop-card">
+          <div class="drop-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" stroke-width="1.6">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <path d="M12 18v-6"></path>
+              <path d="M9 15l3-3 3 3"></path>
+            </svg>
+          </div>
+          <h2>Suba um ou vários arquivos BIM (.IFC / .NWC)</h2>
+          <p>
+            Arraste e solte múltiplos arquivos <code>.ifc</code>, <code>.ifczip</code>,
+            <code>.nwc</code> ou <code>.nwd</code> ao mesmo tempo. Cada arquivo entra como um bloco independente que você pode mostrar, esconder, isolar ou fatiar em Planta 3D e 2D.
+          </p>
+          <div class="drop-actions">
+            <button type="button" id="btn-overlay-upload" class="btn btn-primary">Selecionar Arquivos</button>
+            <button type="button" id="btn-overlay-demo-ifc" class="btn btn-ghost">Demo .IFC</button>
+            <button type="button" id="btn-overlay-demo-nwc" class="btn btn-ghost">Demo .NWC</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Drag-over active drop frame -->
+      <div id="drag-overlay" class="drag-overlay" hidden aria-hidden="true">
+        <div class="drag-frame">Solte os arquivos .IFC ou .NWC para adicionar à cena</div>
+      </div>
+
+      <!-- Loading indicator with live percentage -->
+      <div id="loading-overlay" class="loading-overlay" hidden role="status" aria-live="polite">
+        <div class="loading-card">
+          <div class="loading-top">
+            <div class="spinner" aria-hidden="true"></div>
+            <div class="loading-copy">
+              <p id="loading-text" class="loading-title">Processando arquivo BIM...</p>
+              <p id="loading-detail" class="loading-detail">Preparando envio</p>
+            </div>
+            <output id="loading-percent" class="loading-percent" for="loading-progress">0%</output>
+          </div>
+          <progress id="loading-progress" class="loading-progress" max="100" value="0">0%</progress>
+        </div>
+      </div>
+    </main>
+
+    <!-- Right Panel: Árvore do Modelo & Inspetor de Propriedades -->
+    <aside id="sidebar-right" class="sidebar sidebar-right" aria-label="Árvore e Propriedades BIM">
+      <div class="sidebar-panel-header">
+        <span class="sidebar-panel-title">Inspetor BIM</span>
+        <button
+          type="button"
+          id="btn-collapse-right"
+          class="btn btn-xs btn-ghost sidebar-collapse-btn"
+          aria-controls="sidebar-right"
+          aria-expanded="true"
+          title="Recolher menu lateral direito">
+          <span>Recolher</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+        </button>
+      </div>
+      <div class="panel-scroll">
+        <details class="panel-section" open>
+          <summary>Árvore de Elementos</summary>
+          <div class="panel-body">
+            <search>
+              <label class="visually-hidden" for="tree-search">Buscar elemento BIM</label>
+              <input type="search" id="tree-search" class="search-input" placeholder="Buscar pilar, parede, bloco, eletroduto...">
+            </search>
+            <ul id="element-tree" class="element-tree" aria-label="Hierarquia de elementos BIM">
+              <li class="empty-hint">Sem elementos carregados.</li>
+            </ul>
+          </div>
+        </details>
+
+        <details class="panel-section" open>
+          <summary>Propriedades do Elemento</summary>
+          <div class="panel-body" id="inspector-body">
+            <p class="empty-hint">Clique em qualquer elemento na tela 3D/2D ou na árvore para inspecionar suas propriedades BIM.</p>
+          </div>
+        </details>
+
+        <details class="panel-section">
+          <summary>Resumo &amp; Diagnóstico da Cena</summary>
+          <div class="panel-body" id="model-info-body">
+            <p class="empty-hint">Nenhuma estatística disponível.</p>
+          </div>
+        </details>
+      </div>
+    </aside>
+
+    <!-- Bottom Status Bar -->
+    <footer class="app-footer">
+      <div class="status-left">
+        <span id="status-file">Pronto para carregar um ou mais arquivos .ifc ou .nwc</span>
+      </div>
+      <div class="status-right">
+        <span id="status-mode">Modo: 3D Perspectiva</span>
+        <span id="status-stats">0 blocos • 0 elementos • 0 triângulos</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Help Modal Dialog -->
+  <dialog id="help-dialog" closedby="any" aria-labelledby="help-title">
+    <div class="dialog-header">
+      <h2 id="help-title">Guia Rápido — ParanaBIM</h2>
+      <button type="button" class="btn btn-icon" commandfor="help-dialog" command="close" aria-label="Fechar janela">✕</button>
+    </div>
+    <div class="dialog-body">
+      <ul>
+        <li><strong>Multi-arquivos (Blocos):</strong> Selecione ou arraste vários arquivos <code>.ifc</code>, <code>.ifczip</code>, <code>.nwc</code> ou <code>.nwd</code> ao mesmo tempo. No painel <strong>Blocos Carregados</strong>, marque ou desmarque para mostrar/esconder cada bloco, aplicar Raio-X (<code>RX</code>), isolar ou alternar o alinhamento de origem.</li>
+        <li><strong>Planta 3D vs 2D Planta:</strong> <strong>Planta 3D</strong> aplica corte horizontal em perspectiva com sombras internas e arestas técnicas para visualizar os ambientes em 3D; <strong>2D Planta</strong> alterna para projeção ortográfica de topo.</li>
+        <li><strong>Setores:</strong> Filtre, isole ou deixe translúcido por disciplina (Topografia/Topologia, Fundação, Estrutura, Alvenaria, Elétrica, Hidráulica, etc.).</li>
+        <li><strong>Atalhos:</strong> <kbd>F</kbd> enquadra os blocos visíveis, <kbd>M</kbd> ativa medição ponto-a-ponto, <kbd>Esc</kbd> limpa seleção/medição.</li>
+      </ul>
+    </div>
+  </dialog>
+
+  <!-- Server File Library Manager Dialog (Batch Delete & Load) -->
+  <dialog id="library-dialog" class="library-dialog" closedby="any" aria-labelledby="library-dialog-title">
+    <div class="dialog-header">
+      <h1 id="library-dialog-title" class="dialog-title">Arquivos BIM no Servidor</h1>
+      <button type="button" class="btn btn-icon" commandfor="library-dialog" command="close" aria-label="Fechar biblioteca">✕</button>
+    </div>
+    <div class="dialog-body library-dialog-body">
+      <div class="ws-toolbar-row ws-justify-between">
+        <p class="ws-hint">Selecione arquivos antigos ou duplicados para liberar espaço e enviar novos projetos.</p>
+        <div class="ws-actions-row">
+          <button type="button" id="btn-lib-purge-unused" class="btn btn-xs btn-ghost">Limpar Não Abertos na Cena</button>
+          <button type="button" id="btn-lib-delete-checked" class="btn btn-xs btn-danger" disabled>🗑 Excluir Selecionados</button>
+        </div>
+      </div>
+      <div tabindex="0" role="region" aria-labelledby="library-table-cap" class="table-wrapper library-table-wrap">
+        <table class="ws-table" id="library-table">
+          <caption id="library-table-cap" class="visually-hidden">Lista de arquivos IFC e NWC armazenados no servidor ParanaBIM</caption>
+          <thead>
+            <tr>
+              <th scope="col"><input type="checkbox" id="chk-lib-select-all" aria-label="Selecionar todos os arquivos"></th>
+              <th scope="col">Arquivo</th>
+              <th scope="col">Formato</th>
+              <th scope="col">Elementos / Triângulos</th>
+              <th scope="col">Status</th>
+              <th scope="col">Ações</th>
+            </tr>
+          </thead>
+          <tbody id="library-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Destructive Delete Confirmation Modal (Safe Cancel Focused by Default) -->
+  <dialog id="confirm-delete-dialog" class="confirm-delete-dialog" closedby="closerequest" aria-labelledby="confirm-delete-title">
+    <div class="dialog-header">
+      <h1 id="confirm-delete-title" class="dialog-title">Excluir arquivo do servidor?</h1>
+      <button type="button" class="btn btn-icon" commandfor="confirm-delete-dialog" command="close" aria-label="Cancelar exclusão">✕</button>
+    </div>
+    <form method="dialog" class="dialog-body cfg-form">
+      <p id="confirm-delete-message">Esta ação removerá permanentemente o arquivo selecionado do servidor para liberar espaço.</p>
+      <div class="cfg-actions">
+        <span></span>
+        <div class="cfg-actions-right">
+          <button type="submit" value="cancel" class="btn btn-ghost" autofocus>Cancelar</button>
+          <button type="submit" value="confirm" class="btn btn-danger">Excluir Permanentemente</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/js/main.js?v=10"></script>
+</body>
+</html>
