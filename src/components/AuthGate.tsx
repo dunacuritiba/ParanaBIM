@@ -18,6 +18,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
     clientId ? 'loading' : 'unconfigured'
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showConfigHelp, setShowConfigHelp] = useState(false);
 
   useEffect(() => {
     if (!clientId) {
@@ -95,7 +96,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
               <path d="M12 12v10" />
             </svg>
           </div>
-          <div>
+          <div style={{ flex: 1 }}>
             <h1 id="auth-title" style={{ margin: 0, fontSize: '1.15rem' }}>
               ParanaBIM
             </h1>
@@ -103,6 +104,7 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
               Acesso Institucional — Governo do Estado do Paraná
             </span>
           </div>
+          <span className="badge-count mono">/entrar</span>
         </div>
 
         <p style={{ margin: '0.9rem 0 0.5rem', fontSize: '0.86rem' }}>
@@ -115,34 +117,51 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
           <span className="mono">@*.pr.gov.br</span> (ex.: <span className="mono">@secid.pr.gov.br</span>)
         </div>
 
-        {status === 'unconfigured' ? (
-          <div className="auth-alert auth-alert-warn" role="alert">
-            <strong>Client ID do Google OAuth não configurado.</strong>
-            <p style={{ margin: '0.35rem 0 0' }}>
-              Defina <code>VITE_GOOGLE_CLIENT_ID</code> no arquivo <code>.env.local</code> (local) ou em{' '}
-              <strong>GitHub Settings → Secrets and variables → Actions</strong> com um Client ID OAuth 2.0 Web
-              autorizado no Google Cloud Console (origens <code>http://localhost:5173</code> e{' '}
-              <code>https://dunacuritiba.github.io</code>).
+        <div className="auth-signin-box">
+          {status === 'loading' && (
+            <p className="muted" style={{ margin: 0, fontSize: '0.78rem' }}>
+              Carregando autenticação Google Workspace...
             </p>
-          </div>
-        ) : (
-          <div className="auth-signin-box">
-            {status === 'loading' && (
-              <p className="muted" style={{ margin: 0, fontSize: '0.78rem' }}>
-                Carregando autenticação Google Workspace...
-              </p>
-            )}
-            {status === 'verifying' && (
-              <p className="muted" style={{ margin: 0, fontSize: '0.78rem' }}>
-                Validando credencial institucional *.pr.gov.br...
-              </p>
-            )}
+          )}
+          {status === 'verifying' && (
+            <p className="muted" style={{ margin: 0, fontSize: '0.78rem' }}>
+              Validando credencial institucional *.pr.gov.br...
+            </p>
+          )}
+
+          {status === 'unconfigured' ? (
+            <button
+              type="button"
+              className="btn-google-cta"
+              onClick={() => setShowConfigHelp(true)}
+            >
+              <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+                <path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.6 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.9z" />
+                <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+                <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.1 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+                <path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.1 5.6l6.2 5.2C41 35.4 44 30.1 44 24c0-1.3-.1-2.6-.4-3.9z" />
+              </svg>
+              <span>Entrar com Google (@pr.gov.br)</span>
+            </button>
+          ) : (
             <div
               ref={buttonHostRef}
               className="auth-google-btn-host"
               hidden={status === 'verifying'}
               aria-label="Entrar com conta Google Workspace pr.gov.br"
             />
+          )}
+        </div>
+
+        {(status === 'unconfigured' || showConfigHelp) && !clientId && (
+          <div className="auth-alert auth-alert-warn" role="alert">
+            <strong>Falta configurar o OAuth Client ID do Google (`VITE_GOOGLE_CLIENT_ID`).</strong>
+            <p style={{ margin: '0.35rem 0 0' }}>
+              Para que o login com o Google funcione na rota <code>/entrar</code>, crie um Client ID OAuth 2.0 Web no
+              Google Cloud Console com as origens <code>http://localhost:5173</code> e{' '}
+              <code>https://dunacuritiba.github.io</code> e informe <code>VITE_GOOGLE_CLIENT_ID</code> em{' '}
+              <code>.env.local</code> (local) ou em <strong>GitHub → Secrets → Actions</strong>.
+            </p>
           </div>
         )}
 

@@ -16,18 +16,41 @@ function webIfcWasmPlugin(): Plugin {
       server.middlewares.use((req, res, next) => {
         const cleanUrl = (req.url || '').split('?')[0];
         const match = cleanUrl.match(/\/wasm\/(web-ifc(?:-node)?\.wasm)$/);
-        if (!match) {
-          next();
-          return;
+        if (match) {
+          const filePath = path.join(webIfcDir, match[1]);
+          if (fs.existsSync(filePath)) {
+            res.setHeader('Content-Type', 'application/wasm');
+            res.setHeader('Cache-Control', 'public, max-age=3600');
+            fs.createReadStream(filePath).pipe(res);
+            return;
+          }
         }
-        const filePath = path.join(webIfcDir, match[1]);
-        if (!fs.existsSync(filePath)) {
-          next();
-          return;
+        if (/\/entrar\/?$/.test(cleanUrl)) {
+          req.url = '/index.html';
         }
-        res.setHeader('Content-Type', 'application/wasm');
-        res.setHeader('Cache-Control', 'public, max-age=3600');
-        fs.createReadStream(filePath).pipe(res);
+        next();
+      });
+    },
+    configurePreviewServer(server) {
+      const distDir = path.resolve(__dirname, 'dist');
+      server.middlewares.use((req, res, next) => {
+        const cleanUrl = (req.url || '').split('?')[0];
+        if (cleanUrl.endsWith('/entrar/')) {
+          const entrarHtml = path.join(distDir, 'entrar', 'index.html');
+          if (fs.existsSync(entrarHtml)) {
+            res.setHeader('Content-Type', 'text/html; charset=utf-8');
+            fs.createReadStream(entrarHtml).pipe(res);
+            return;
+          }
+        } else if (cleanUrl.endsWith('/entrar')) {
+          const rootHtml = path.join(distDir, 'index.html');
+          if (fs.existsSync(rootHtml)) {
+            res.setHeader('Content-Type', 'text/html; charset=utf-8');
+            fs.createReadStream(rootHtml).pipe(res);
+            return;
+          }
+        }
+        next();
       });
     },
     generateBundle() {
@@ -47,6 +70,19 @@ function webIfcWasmPlugin(): Plugin {
         fileName: '.nojekyll',
         source: ''
       });
+    },
+    closeBundle() {
+      const distDir = path.resolve(__dirname, 'dist');
+      const rootHtmlPath = path.join(distDir, 'index.html');
+      if (!fs.existsSync(rootHtmlPath)) return;
+      const html = fs.readFileSync(rootHtmlPath, 'utf8');
+      const entrarDir = path.join(distDir, 'entrar');
+      fs.mkdirSync(entrarDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(entrarDir, 'index.html'),
+        html.replace('<head>', '<head>\n  <base href="../" />'),
+        'utf8'
+      );
     }
   };
 }

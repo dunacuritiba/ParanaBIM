@@ -1123,3 +1123,31 @@ input[type="range"].studio-range::-moz-range-thumb {
   white-space: nowrap;
   font-size: 0.72rem;
 }
+
+.btn-google-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  inline-size: min(310px, 100%);
+  padding: 0.58rem 1rem;
+  border-radius: 6px;
+  border: 1px solid #dadce0;
+  background: #ffffff;
+  color: #1f2937;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.btn-google-cta:hover {
+  background: #f8fafc;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+
+.btn-google-cta:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}

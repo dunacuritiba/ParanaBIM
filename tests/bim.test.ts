@@ -5,6 +5,7 @@ import {
   isPrGovBrDomain,
   validatePrGovAccount
 } from '../src/auth/prGovAuth';
+import { detectBasePath, getEntrarPath, isEntrarRoute } from '../src/auth/routePaths';
 import { computeClipBasis, computeClipRotationFromYUpNormal } from '../src/bim/clipMath';
 import { parseIfcBuffer } from '../src/bim/ifcParser';
 import { generateAngledAnnexIfcBytes, generateSampleIfcBytes } from '../src/bim/sampleIfc';
@@ -104,6 +105,21 @@ describe('Paraná Google Workspace (*.pr.gov.br) Access Gate', () => {
       fakeClientId
     );
     expect(expired.ok).toBe(false);
+  });
+
+  it('resolves /entrar and subpath routes cleanly for localhost and GitHub Pages', () => {
+    expect(detectBasePath('/')).toBe('/');
+    expect(detectBasePath('/entrar')).toBe('/');
+    expect(detectBasePath('/entrar/')).toBe('/');
+    expect(detectBasePath('/ParanaBIM/')).toBe('/ParanaBIM/');
+    expect(detectBasePath('/ParanaBIM/entrar')).toBe('/ParanaBIM/');
+    expect(detectBasePath('/ParanaBIM/entrar/')).toBe('/ParanaBIM/');
+
+    expect(getEntrarPath('/')).toBe('/entrar');
+    expect(getEntrarPath('/ParanaBIM/')).toBe('/ParanaBIM/entrar');
+    expect(isEntrarRoute('/entrar')).toBe(true);
+    expect(isEntrarRoute('/ParanaBIM/entrar/')).toBe(true);
+    expect(isEntrarRoute('/ParanaBIM/')).toBe(false);
   });
 });
 

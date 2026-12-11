@@ -6,6 +6,7 @@ import {
   saveAuthSession,
   type AuthSession
 } from './auth/prGovAuth';
+import { detectBasePath, getEntrarPath, isEntrarRoute } from './auth/routePaths';
 import { bimCache } from './bim/cache';
 import { generateAngledAnnexIfcBytes, generateSampleIfcBytes } from './bim/sampleIfc';
 import { bimWorkerPool } from './bim/workerPool';
@@ -1114,27 +1115,72 @@ function ParanaBimWorkspace({
 
 export function App() {
   const [session, setSession] = useState<AuthSession | null>(() => loadStoredAuthSession());
+  const [pathname, setPathname] = useState<string>(() =>
+    typeof window !== 'undefined' ? window.location.pathname : '/entrar'
+  );
+
+  // Keep browser URL synchronized cleanly with auth state (/entrar vs app root)
+  useEffect(() => {
+    const onPopState = () => {
+      const nextPath = window.location.pathname;
+      const curSession = loadStoredAuthSession();
+      setSession(curSession);
+      if (!curSession && !isEntrarRoute(nextPath)) {
+        const entrarUrl = getEntrarPath(nextPath);
+        window.history.replaceState(null, '', entrarUrl);
+        setPathname(entrarUrl);
+      } else {
+        setPathname(nextPath);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   useEffect(() => {
-    if (!session) return;
+    const curPath = window.location.pathname;
+    if (!session) {
+      if (!isEntrarRoute(curPath)) {
+        const entrarUrl = getEntrarPath(curPath);
+        window.history.replaceState(null, '', entrarUrl);
+        setPathname(entrarUrl);
+      }
+      return;
+    }
+
+    if (isEntrarRoute(curPath)) {
+      const homeUrl = detectBasePath(curPath);
+      window.history.replaceState(null, '', homeUrl);
+      setPathname(homeUrl);
+    }
+
     const timer = setInterval(() => {
       if (Date.now() >= session.expMs) {
         clearAuthSession();
         setSession(null);
+        const entrarUrl = getEntrarPath(window.location.pathname);
+        window.history.replaceState(null, '', entrarUrl);
+        setPathname(entrarUrl);
       }
     }, 30_000);
     return () => clearInterval(timer);
-  }, [session]);
+  }, [session, pathname]);
 
   const handleAuthenticated = useCallback((next: AuthSession) => {
     saveAuthSession(next);
     setSession(next);
+    const homeUrl = detectBasePath(window.location.pathname);
+    window.history.pushState(null, '', homeUrl);
+    setPathname(homeUrl);
   }, []);
 
   const handleSignOut = useCallback(() => {
     signOutGoogleGis(session?.email);
     clearAuthSession();
     setSession(null);
+    const entrarUrl = getEntrarPath(window.location.pathname);
+    window.history.pushState(null, '', entrarUrl);
+    setPathname(entrarUrl);
   }, [session?.email]);
 
   if (!session) {
