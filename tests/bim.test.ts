@@ -1,6 +1,10 @@
+import { Document, WebIO } from '@gltf-transform/core';
 import { strToU8, zipSync } from 'fflate';
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { computeClipBasis, computeClipRotationFromYUpNormal } from '../src/bim/clipMath';
+import { buildGlbFromParsedScene } from '../src/bim/glbCodec';
+import { parseGlbBuffer } from '../src/bim/glbLoader';
 import { parseIfcBuffer } from '../src/bim/ifcParser';
 import { generateAngledAnnexIfcBytes, generateSampleIfcBytes } from '../src/bim/sampleIfc';
 import { classifySector } from '../src/bim/sectors';
@@ -101,5 +105,91 @@ describe('Client-side Web-IFC parsing and worker batch generation', () => {
     expect(scene.summary.format).toBe('IFCZIP');
     expect(scene.summary.elementsWithGeometry).toBe(5);
     expect(scene.batches.some((b) => (b.edgePositions?.length || 0) > 0)).toBe(true);
+  });
+});
+
+describe('Meshopt GLB conversion & Three.js GLTFLoader roundtrip', () => {
+  it('encodes parsed IFC scene to Meshopt GLB and decodes quantized batches with millimeter accuracy', async () => {
+    const { fileName, bytes } = generateSampleIfcBytes();
+    const scene = await parseIfcBuffer({
+      blockId: 'glb_roundtrip_1',
+      fileName,
+      fileSizeBytes: bytes.byteLength,
+      buffer: bytes.slice().buffer,
+      isDemo: true
+    });
+
+    const glbUint8 = await buildGlbFromParsedScene(scene);
+    // Magic 'glTF' little-endian (0x46546C67)
+    const view = new DataView(glbUint8.buffer, glbUint8.byteOffset, glbUint8.byteLength);
+    expect(view.getUint32(0, true)).toBe(0x46546c67);
+    expect(glbUint8.byteLength).toBeGreaterThan(1000);
+
+    const glbBuffer = glbUint8.buffer.slice(glbUint8.byteOffset, glbUint8.byteOffset + glbUint8.byteLength) as ArrayBuffer;
+    const decoded = await parseGlbBuffer(glbBuffer, {
+      blockId: 'srv_demo_1',
+      fileName,
+      fileSizeBytes: bytes.byteLength,
+      originalFormat: 'IFC',
+      originalFileSizeBytes: bytes.byteLength
+    });
+
+    expect(decoded.summary.format).toBe('GLB');
+    expect(decoded.summary.sourceFormat).toBe('IFC');
+    expect(decoded.summary.elementsWithGeometry).toBe(scene.summary.elementsWithGeometry);
+    expect(decoded.summary.triangleCount).toBe(scene.summary.triangleCount);
+    expect(decoded.summary.levels.length).toBe(scene.summary.levels.length);
+    expect(decoded.propertySets.length).toBe(scene.propertySets.length);
+    expect(decoded.batches.length).toBe(scene.batches.length);
+
+    // Verify quantized vertex world coordinates match original bounds within < 0.01m
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    const tmp = new THREE.Vector3();
+    for (const batch of decoded.batches) {
+      batch.group.updateMatrixWorld(true);
+      const posAttr = batch.mesh.geometry.getAttribute('position');
+      expect(posAttr).toBeDefined();
+      for (let i = 0; i < posAttr.count; i++) {
+        tmp.fromBufferAttribute(posAttr, i).applyMatrix4(batch.mesh.matrixWorld);
+        minX = Math.min(minX, tmp.x);
+        minY = Math.min(minY, tmp.y);
+        minZ = Math.min(minZ, tmp.z);
+        maxX = Math.max(maxX, tmp.x);
+        maxY = Math.max(maxY, tmp.y);
+        maxZ = Math.max(maxZ, tmp.z);
+      }
+    }
+
+    expect(minX).toBeCloseTo(scene.summary.bounds.minX, 2);
+    expect(minY).toBeCloseTo(scene.summary.bounds.minY, 2);
+    expect(minZ).toBeCloseTo(scene.summary.bounds.minZ, 2);
+    expect(maxX).toBeCloseTo(scene.summary.bounds.maxX, 2);
+    expect(maxY).toBeCloseTo(scene.summary.bounds.maxY, 2);
+    expect(maxZ).toBeCloseTo(scene.summary.bounds.maxZ, 2);
+  });
+
+  it('loads a generic external GLB without ParanaBIM metadata cleanly', async () => {
+    const doc = new Document();
+    const buf = doc.createBuffer();
+    const pos = doc.createAccessor().setType('VEC3').setArray(new Float32Array([0, 0, 0, 2, 0, 0, 0, 3, 0])).setBuffer(buf);
+    const idx = doc.createAccessor().setType('SCALAR').setArray(new Uint16Array([0, 1, 2])).setBuffer(buf);
+    const prim = doc.createPrimitive().setAttribute('POSITION', pos).setIndices(idx);
+    const node = doc.createNode('ParedeExterna').setMesh(doc.createMesh('Parede').addPrimitive(prim));
+    doc.createScene('S').addChild(node);
+
+    const glb = await new WebIO().writeBinary(doc);
+    const ab = glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength) as ArrayBuffer;
+    const loaded = await parseGlbBuffer(ab, {
+      blockId: 'ext_1',
+      fileName: 'arquitetura.glb',
+      fileSizeBytes: ab.byteLength
+    });
+
+    expect(loaded.summary.format).toBe('GLB');
+    expect(loaded.summary.elementsWithGeometry).toBe(1);
+    expect(loaded.summary.triangleCount).toBe(1);
+    expect(loaded.elements[0].name).toContain('Parede');
+    expect(loaded.elements[0].sectorId).toBe('alvenaria');
   });
 });

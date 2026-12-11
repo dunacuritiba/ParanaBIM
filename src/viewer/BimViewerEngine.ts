@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { computeClipBasis, computeClipRotationFromYUpNormal, isClipAxesRotated } from '../bim/clipMath';
+import type { LoadedGlbScene } from '../bim/glbLoader';
 import { SECTOR_BY_ID, SECTOR_EXPLODE_RANK } from '../bim/sectors';
 import type {
   BimBounds,
+  BimSceneMetadata,
   BlockAlignMode,
   BlockUiInfo,
   CameraPreset,
@@ -35,7 +37,8 @@ const _tmpVec = new THREE.Vector3();
 const _tmpForward = new THREE.Vector3();
 const _tmpBefore = new THREE.Vector3();
 const _tmpAfter = new THREE.Vector3();
-const _tmpMeasureMat = new THREE.Matrix4();
+const _tmpMatA = new THREE.Matrix4();
+const _tmpNormMat = new THREE.Matrix3();
 
 function findElementByTriIndex(
   triRanges: ReadonlyArray<{ startTri: number; endTri: number; elementId: number }>,
@@ -55,6 +58,7 @@ function findElementByTriIndex(
 }
 
 interface BatchMeshEntry {
+  group: THREE.Object3D;
   mesh: THREE.Mesh;
   edgeLines: THREE.LineSegments | null;
   sectorId: SectorId;
@@ -66,14 +70,22 @@ interface BatchMeshEntry {
 }
 
 interface ElementSliceRef {
+  batchGroup: THREE.Object3D;
+  mesh: THREE.Mesh;
   geometry: THREE.BufferGeometry;
   startIdx: number;
   countIdx: number;
 }
 
+interface HiddenSliceBackup {
+  idxAttr: THREE.BufferAttribute;
+  startIdx: number;
+  backup: Uint16Array | Uint32Array;
+}
+
 interface BlockEntry {
   id: string;
-  scene: ParsedBimScene;
+  scene: BimSceneMetadata;
   group: THREE.Group;
   visible: boolean;
   ghost: boolean;
@@ -81,10 +93,11 @@ interface BlockEntry {
   blockColor: string;
   batches: BatchMeshEntry[];
   disposableGeometries: THREE.BufferGeometry[];
-  elementLookup: Map<number, ParsedBimScene['elements'][number]>;
+  elementLookup: Map<number, BimSceneMetadata['elements'][number]>;
   elementSectorMap: Map<number, SectorId>;
   elementBoundsMap: Map<number, THREE.Box3>;
   elementSlices: Map<number, ElementSliceRef[]>;
+  hiddenBackups: Map<number, HiddenSliceBackup[]>;
 }
 
 interface DimLabelEntry {
@@ -781,8 +794,8 @@ export class BimViewerEngine {
     return mat;
   }
 
-  addScene(sceneData: ParsedBimScene, alignMode: BlockAlignMode = 'world'): BlockUiInfo {
-    const blockId = sceneData.summary.id;
+  private prepareBlockScaffold(sceneMeta: BimSceneMetadata) {
+    const blockId = sceneMeta.summary.id;
     const existingColor = this.blocks.get(blockId)?.blockColor;
     if (this.blocks.has(blockId)) {
       this.removeBlock(blockId, false);
@@ -790,23 +803,77 @@ export class BimViewerEngine {
 
     const blockColor =
       existingColor ||
-      this.customFileColors.get(sceneData.summary.fileName) ||
+      this.customFileColors.get(sceneMeta.summary.fileName) ||
       BLOCK_PALETTE[this.nextColorSeq++ % BLOCK_PALETTE.length];
     const blockGroup = new THREE.Group();
     blockGroup.name = `block_${blockId}`;
 
-    const disposableGeometries: THREE.BufferGeometry[] = [];
-    const elementLookup = new Map<number, ParsedBimScene['elements'][number]>();
+    const elementLookup = new Map<number, BimSceneMetadata['elements'][number]>();
     const elementSectorMap = new Map<number, SectorId>();
-    const elementBoundsMap = new Map<number, THREE.Box3>();
-    const elementSlices = new Map<number, ElementSliceRef[]>();
-
-    for (const el of sceneData.elements) {
+    for (const el of sceneMeta.elements) {
       elementLookup.set(el.id, el);
       elementSectorMap.set(el.id, el.sectorId);
     }
 
+    return {
+      blockId,
+      blockColor,
+      blockGroup,
+      elementLookup,
+      elementSectorMap,
+      elementBoundsMap: new Map<number, THREE.Box3>(),
+      elementSlices: new Map<number, ElementSliceRef[]>()
+    };
+  }
+
+  private recordBatchMappings(
+    batchGroup: THREE.Object3D,
+    mesh: THREE.Mesh,
+    geometry: THREE.BufferGeometry,
+    elIdxEntries: Array<[number, number, number]>,
+    elBoundsEntries: Array<[number, [number, number, number, number, number, number]]>,
+    elementSlices: Map<number, ElementSliceRef[]>,
+    elementBoundsMap: Map<number, THREE.Box3>
+  ): void {
+    for (const [elId, startIdx, countIdx] of elIdxEntries) {
+      let list = elementSlices.get(elId);
+      if (!list) {
+        list = [];
+        elementSlices.set(elId, list);
+      }
+      list.push({ batchGroup, mesh, geometry, startIdx, countIdx });
+    }
+
+    for (const [elId, [bMinX, bMinY, bMinZ, bMaxX, bMaxY, bMaxZ]] of elBoundsEntries) {
+      const bBox = new THREE.Box3(
+        new THREE.Vector3(bMinX, bMinY, bMinZ),
+        new THREE.Vector3(bMaxX, bMaxY, bMaxZ)
+      );
+      const existing = elementBoundsMap.get(elId);
+      if (existing) existing.union(bBox);
+      else elementBoundsMap.set(elId, bBox);
+    }
+  }
+
+  private finalizeBlockEntry(entry: BlockEntry): BlockUiInfo {
+    this.modelGroup.add(entry.group);
+    this.blocks.set(entry.id, entry);
+    this.blockOrder.push(entry.id);
+
+    this.recomputeTriangleBudget();
+    this.repositionBlocks();
+    this.refreshVisualState();
+    this.updateEnvironmentToBounds();
+    this.emitBlocksChanged();
+
+    return this.toBlockUiInfo(entry);
+  }
+
+  addScene(sceneData: ParsedBimScene, alignMode: BlockAlignMode = 'world'): BlockUiInfo {
+    const scaffold = this.prepareBlockScaffold(sceneData);
+    const disposableGeometries: THREE.BufferGeometry[] = [];
     const batches: BatchMeshEntry[] = [];
+
     for (const batch of sceneData.batches) {
       if (batch.positions.length === 0 || batch.indices.length === 0) continue;
 
@@ -825,25 +892,6 @@ export class BimViewerEngine {
       );
       disposableGeometries.push(geo);
 
-      for (const [elId, startIdx, countIdx] of batch.elIdxEntries) {
-        let list = elementSlices.get(elId);
-        if (!list) {
-          list = [];
-          elementSlices.set(elId, list);
-        }
-        list.push({ geometry: geo, startIdx, countIdx });
-      }
-
-      for (const [elId, [bMinX, bMinY, bMinZ, bMaxX, bMaxY, bMaxZ]] of batch.elBoundsEntries) {
-        const bBox = new THREE.Box3(
-          new THREE.Vector3(bMinX, bMinY, bMinZ),
-          new THREE.Vector3(bMaxX, bMaxY, bMaxZ)
-        );
-        const existing = elementBoundsMap.get(elId);
-        if (existing) existing.union(bBox);
-        else elementBoundsMap.set(elId, bBox);
-      }
-
       const isTransparent = batch.alphaBucket < 0.99;
       const mat = this.getPooledMaterial(
         batch.defaultBaseColor,
@@ -860,10 +908,20 @@ export class BimViewerEngine {
       mesh.frustumCulled = false;
       mesh.userData = {
         isBatched: true,
-        blockId,
+        blockId: scaffold.blockId,
         sectorId: batch.sectorId,
         triRanges: batch.triRanges
       };
+
+      this.recordBatchMappings(
+        mesh,
+        mesh,
+        geo,
+        batch.elIdxEntries,
+        batch.elBoundsEntries,
+        scaffold.elementSlices,
+        scaffold.elementBoundsMap
+      );
 
       let edgeLines: THREE.LineSegments | null = null;
       if (batch.edgePositions && batch.edgePositions.length > 0) {
@@ -876,8 +934,9 @@ export class BimViewerEngine {
         mesh.add(edgeLines);
       }
 
-      blockGroup.add(mesh);
+      scaffold.blockGroup.add(mesh);
       batches.push({
+        group: mesh,
         mesh,
         edgeLines,
         sectorId: batch.sectorId,
@@ -889,34 +948,105 @@ export class BimViewerEngine {
       });
     }
 
-    this.modelGroup.add(blockGroup);
-
-    const entry: BlockEntry = {
-      id: blockId,
-      scene: sceneData,
-      group: blockGroup,
+    return this.finalizeBlockEntry({
+      id: scaffold.blockId,
+      scene: {
+        summary: sceneData.summary,
+        elements: sceneData.elements,
+        propertySets: sceneData.propertySets
+      },
+      group: scaffold.blockGroup,
       visible: true,
       ghost: false,
       alignMode,
-      blockColor,
+      blockColor: scaffold.blockColor,
       batches,
       disposableGeometries,
-      elementLookup,
-      elementSectorMap,
-      elementBoundsMap,
-      elementSlices
-    };
+      elementLookup: scaffold.elementLookup,
+      elementSectorMap: scaffold.elementSectorMap,
+      elementBoundsMap: scaffold.elementBoundsMap,
+      elementSlices: scaffold.elementSlices,
+      hiddenBackups: new Map()
+    });
+  }
 
-    this.blocks.set(blockId, entry);
-    this.blockOrder.push(blockId);
+  addGlbScene(glbScene: LoadedGlbScene, alignMode: BlockAlignMode = 'world'): BlockUiInfo {
+    const scaffold = this.prepareBlockScaffold(glbScene);
+    const batches: BatchMeshEntry[] = [];
 
-    this.recomputeTriangleBudget();
-    this.repositionBlocks();
-    this.refreshVisualState();
-    this.updateEnvironmentToBounds();
-    this.emitBlocksChanged();
+    for (const batch of glbScene.batches) {
+      const isTransparent = batch.alphaBucket < 0.99;
+      const mat = this.getPooledMaterial(
+        batch.defaultBaseColor,
+        batch.alphaBucket,
+        batch.roughness,
+        batch.metalness,
+        false,
+        false
+      );
 
-    return this.toBlockUiInfo(entry);
+      const mesh = batch.mesh;
+      mesh.castShadow = !isTransparent;
+      mesh.receiveShadow = !isTransparent;
+      mesh.frustumCulled = false;
+      mesh.material = mat;
+      mesh.userData = {
+        isBatched: true,
+        blockId: scaffold.blockId,
+        sectorId: batch.sectorId,
+        triRanges: batch.triRanges
+      };
+
+      this.recordBatchMappings(
+        batch.group,
+        mesh,
+        mesh.geometry,
+        batch.elIdxEntries,
+        batch.elBoundsEntries,
+        scaffold.elementSlices,
+        scaffold.elementBoundsMap
+      );
+
+      if (batch.edgeLines) {
+        batch.edgeLines.material = this.edgeMaterial;
+        batch.edgeLines.frustumCulled = false;
+        batch.edgeLines.visible = this.state.showEdges && !this.state.lightweightMode;
+      }
+
+      scaffold.blockGroup.add(batch.group);
+      batches.push({
+        group: batch.group,
+        mesh,
+        edgeLines: batch.edgeLines,
+        sectorId: batch.sectorId,
+        alphaBucket: batch.alphaBucket,
+        roughness: batch.roughness,
+        metalness: batch.metalness,
+        defaultBaseColor: batch.defaultBaseColor,
+        triRanges: batch.triRanges
+      });
+    }
+
+    return this.finalizeBlockEntry({
+      id: scaffold.blockId,
+      scene: {
+        summary: glbScene.summary,
+        elements: glbScene.elements,
+        propertySets: glbScene.propertySets
+      },
+      group: scaffold.blockGroup,
+      visible: true,
+      ghost: false,
+      alignMode,
+      blockColor: scaffold.blockColor,
+      batches,
+      disposableGeometries: glbScene.disposableGeometries,
+      elementLookup: scaffold.elementLookup,
+      elementSectorMap: scaffold.elementSectorMap,
+      elementBoundsMap: scaffold.elementBoundsMap,
+      elementSlices: scaffold.elementSlices,
+      hiddenBackups: new Map()
+    });
   }
 
   removeBlock(blockId: string, updateScene = true): boolean {
@@ -976,13 +1106,15 @@ export class BimViewerEngine {
       id: b.id,
       fileName: b.scene.summary.fileName,
       format: b.scene.summary.format,
+      sourceFormat: b.scene.summary.sourceFormat,
       visible: b.visible,
       ghost: b.ghost,
       alignMode: b.alignMode,
       color: b.blockColor,
       triangleCount: b.scene.summary.triangleCount,
       elementsWithGeometry: b.scene.summary.elementsWithGeometry,
-      fileSizeBytes: b.scene.summary.fileSizeBytes
+      fileSizeBytes: b.scene.summary.fileSizeBytes,
+      glbByteLength: b.scene.summary.glbByteLength
     };
   }
 
@@ -1273,11 +1405,11 @@ export class BimViewerEngine {
           ? secId === this.state.isolatedSector
           : !this.state.hiddenSectors.has(secId);
 
-        batch.mesh.visible = secVisible;
+        batch.group.visible = secVisible;
         if (!secVisible) continue;
 
         const explodeY = (SECTOR_EXPLODE_RANK[secId] ?? 10) * this.state.explodeFactor * 0.25;
-        batch.mesh.position.set(0, explodeY, 0);
+        batch.group.position.set(0, explodeY, 0);
 
         const isGhost = block.ghost || this.state.ghostSectors.has(secId);
         let colorHex = this.customSectorColors.get(secId) || batch.defaultBaseColor;
@@ -1289,7 +1421,7 @@ export class BimViewerEngine {
           colorHex = this.currentTheme === 'light' ? '#cbd5e1' : '#94a3b8';
         } else if (colorMode === 'original') {
           colorHex = '#ffffff';
-          useVertexColors = true;
+          useVertexColors = Boolean(batch.mesh.geometry.getAttribute('color'));
         }
 
         const mat = this.getPooledMaterial(
@@ -2007,6 +2139,7 @@ export class BimViewerEngine {
       return;
     }
 
+    block.group.updateMatrixWorld(true);
     const explodeY = (SECTOR_EXPLODE_RANK[sectorId] ?? 10) * this.state.explodeFactor * 0.25;
     this.selectionHighlightGroup.position.set(
       block.group.position.x,
@@ -2020,18 +2153,26 @@ export class BimViewerEngine {
       const srcIdx = s.geometry.getIndex();
       if (!srcPos || !srcIdx) continue;
 
+      const relMat =
+        s.batchGroup === s.mesh
+          ? _tmpMatA.identity()
+          : _tmpMatA.copy(s.batchGroup.matrixWorld).invert().multiply(s.mesh.matrixWorld);
+      _tmpNormMat.getNormalMatrix(relMat);
+
       const count = s.countIdx;
       const hiPos = new Float32Array(count * 3);
       const hiNorm = new Float32Array(count * 3);
       for (let k = 0; k < count; k++) {
         const vi = srcIdx.getX(s.startIdx + k);
-        hiPos[k * 3] = srcPos.getX(vi);
-        hiPos[k * 3 + 1] = srcPos.getY(vi);
-        hiPos[k * 3 + 2] = srcPos.getZ(vi);
+        _tmpVec.fromBufferAttribute(srcPos, vi).applyMatrix4(relMat);
+        hiPos[k * 3] = _tmpVec.x;
+        hiPos[k * 3 + 1] = _tmpVec.y;
+        hiPos[k * 3 + 2] = _tmpVec.z;
         if (srcNorm) {
-          hiNorm[k * 3] = srcNorm.getX(vi);
-          hiNorm[k * 3 + 1] = srcNorm.getY(vi);
-          hiNorm[k * 3 + 2] = srcNorm.getZ(vi);
+          _tmpVec.fromBufferAttribute(srcNorm, vi).applyNormalMatrix(_tmpNormMat).normalize();
+          hiNorm[k * 3] = _tmpVec.x;
+          hiNorm[k * 3 + 1] = _tmpVec.y;
+          hiNorm[k * 3 + 2] = _tmpVec.z;
         } else {
           hiNorm[k * 3 + 1] = 1;
         }
@@ -2049,20 +2190,31 @@ export class BimViewerEngine {
 
   hideElement(compositeId: string): void {
     this.state.hiddenElements.add(compositeId);
-    // For merged batch meshes, shrink element triangles cleanly out of active index range or re-hide via selection clear
     const [blockId, rawElId] = compositeId.split(':');
     const elId = Number(rawElId);
     const block = this.blocks.get(blockId);
     if (block) {
       const slices = block.elementSlices.get(elId) || [];
+      const needsBackup = !block.hiddenBackups.has(elId);
+      const backups: HiddenSliceBackup[] = needsBackup ? [] : [];
       for (const s of slices) {
         const idxAttr = s.geometry.getIndex();
         if (!idxAttr) continue;
-        const arr = idxAttr.array as Uint32Array;
+        const arr = idxAttr.array as Uint16Array | Uint32Array;
+        if (needsBackup) {
+          backups.push({
+            idxAttr: idxAttr as THREE.BufferAttribute,
+            startIdx: s.startIdx,
+            backup: arr.slice(s.startIdx, s.startIdx + s.countIdx)
+          });
+        }
         for (let k = 0; k < s.countIdx; k++) {
           arr[s.startIdx + k] = 0;
         }
         idxAttr.needsUpdate = true;
+      }
+      if (needsBackup && backups.length > 0) {
+        block.hiddenBackups.set(elId, backups);
       }
     }
     if (this.state.selectedCompositeId === compositeId) {
@@ -2073,15 +2225,19 @@ export class BimViewerEngine {
   }
 
   showAllHiddenElements(): void {
-    // Rebuilding from stored parsed scene buffers restores hidden elements instantaneously
-    const curBlocks = this.blockOrder
-      .map((id) => this.blocks.get(id))
-      .filter((b): b is BlockEntry => Boolean(b))
-      .map((b) => ({ scene: b.scene, alignMode: b.alignMode }));
-    this.state.hiddenElements.clear();
-    for (const b of curBlocks) {
-      this.addScene(b.scene, b.alignMode);
+    for (const block of this.blocks.values()) {
+      for (const list of block.hiddenBackups.values()) {
+        for (const item of list) {
+          const arr = item.idxAttr.array as Uint16Array | Uint32Array;
+          arr.set(item.backup, item.startIdx);
+          item.idxAttr.needsUpdate = true;
+        }
+      }
+      block.hiddenBackups.clear();
     }
+    this.state.hiddenElements.clear();
+    this.syncSelectionHighlight();
+    this.invalidateShadows();
   }
 
   setMeasureMode(mode: MeasureMode): void {
@@ -2528,8 +2684,6 @@ export class BimViewerEngine {
     if (!slices || slices.length === 0) return null;
 
     block.group.updateMatrixWorld(true);
-    const sectorId = block.elementSectorMap.get(elId) || 'outros';
-    const explodeY = (SECTOR_EXPLODE_RANK[sectorId] ?? 10) * this.state.explodeFactor * 0.25;
 
     let surfaceArea = 0;
     let topProjectedArea = 0;
@@ -2547,14 +2701,12 @@ export class BimViewerEngine {
     const normal = new THREE.Vector3();
     const crossV = new THREE.Vector3();
 
-    const wm = _tmpMeasureMat.copy(block.group.matrixWorld);
-    wm.elements[13] += explodeY;
-
     for (const s of slices) {
       const pos = s.geometry.getAttribute('position');
       const idx = s.geometry.getIndex();
       if (!pos || !idx) continue;
 
+      const wm = s.mesh.matrixWorld;
       const triCount = Math.floor(s.countIdx / 3);
       for (let t = 0; t < triCount; t++) {
         const i0 = idx.getX(s.startIdx + t * 3);
@@ -2606,6 +2758,7 @@ export class BimViewerEngine {
       const pos = s.geometry.getAttribute('position');
       const idx = s.geometry.getIndex();
       if (!pos || !idx) continue;
+      const wm = s.mesh.matrixWorld;
       for (let k = 0; k < s.countIdx; k++) {
         const vi = idx.getX(s.startIdx + k);
         v0.fromBufferAttribute(pos, vi).applyMatrix4(wm);
@@ -2805,10 +2958,10 @@ export class BimViewerEngine {
     };
   }
 
-  getAllLoadedScenes(): ParsedBimScene[] {
+  getAllLoadedScenes(): BimSceneMetadata[] {
     return this.blockOrder
       .map((id) => this.blocks.get(id)?.scene)
-      .filter((s): s is ParsedBimScene => Boolean(s));
+      .filter((s): s is BimSceneMetadata => Boolean(s));
   }
 
   captureScreenshotDataUrl(): string | null {

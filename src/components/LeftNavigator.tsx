@@ -114,12 +114,18 @@ export function LeftNavigator(props: LeftNavigatorProps) {
                 <span className="row-title" title={b.fileName}>
                   {b.fileName}
                 </span>
-                <span className="badge-count">{b.format}</span>
+                <span className="badge-count">
+                  {b.sourceFormat && b.sourceFormat !== b.format ? `${b.sourceFormat}→${b.format}` : b.format}
+                </span>
               </div>
               <div className="row-meta">
                 <span>{b.elementsWithGeometry.toLocaleString('pt-BR')} elem.</span>
                 <span>{b.triangleCount.toLocaleString('pt-BR')} tris</span>
-                <span>{formatSize(b.fileSizeBytes)}</span>
+                <span>
+                  {b.glbByteLength
+                    ? `${formatSize(b.glbByteLength)} GLB`
+                    : formatSize(b.fileSizeBytes)}
+                </span>
               </div>
               <div className="mini-actions">
                 <button

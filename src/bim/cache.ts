@@ -61,7 +61,7 @@ class BimCacheService {
     }
   }
 
-  async listRecords(): Promise<Omit<CachedModelRecord, 'scene'>[]> {
+  async listRecords(): Promise<Omit<CachedModelRecord, 'scene' | 'glbBytes'>[]> {
     try {
       const db = await this.open();
       return await new Promise((resolve) => {
@@ -71,7 +71,7 @@ class BimCacheService {
           const items = (req.result as CachedModelRecord[] | undefined) || [];
           resolve(
             items
-              .map(({ scene: _s, ...meta }) => meta)
+              .map(({ scene: _s, glbBytes: _g, ...meta }) => meta)
               .sort((a, b) => b.savedAtIso.localeCompare(a.savedAtIso))
           );
         };

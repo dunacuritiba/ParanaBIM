@@ -103,8 +103,10 @@ export interface WorkerBatchChunk {
 export interface BimModelSummary {
   id: string;
   fileName: string;
-  format: 'IFC' | 'IFCZIP' | 'DEMO';
+  format: 'IFC' | 'IFCZIP' | 'DEMO' | 'GLB' | 'GLTF';
+  sourceFormat?: string;
   fileSizeBytes: number;
+  glbByteLength?: number;
   elementCount: number;
   elementsWithGeometry: number;
   triangleCount: number;
@@ -121,6 +123,8 @@ export interface ParsedBimScene {
   propertySets: BimPropertySet[];
   batches: WorkerBatchChunk[];
 }
+
+export type BimSceneMetadata = Pick<ParsedBimScene, 'summary' | 'elements' | 'propertySets'>;
 
 export type ViewMode = '3d' | 'plan-3d' | '2d-plan' | '2d-section';
 export type CameraPreset = 'fit' | 'iso' | 'top' | 'front' | 'side';
@@ -157,6 +161,7 @@ export interface BlockUiInfo {
   id: string;
   fileName: string;
   format: string;
+  sourceFormat?: string;
   visible: boolean;
   ghost: boolean;
   alignMode: BlockAlignMode;
@@ -164,6 +169,7 @@ export interface BlockUiInfo {
   triangleCount: number;
   elementsWithGeometry: number;
   fileSizeBytes: number;
+  glbByteLength?: number;
 }
 
 export type MeasurementResult =
@@ -221,11 +227,27 @@ export interface CachedModelRecord {
   fileName: string;
   format: string;
   fileSizeBytes: number;
+  glbByteLength?: number;
   fingerprint: string;
   savedAtIso: string;
   triangleCount: number;
   elementsWithGeometry: number;
-  scene: ParsedBimScene;
+  glbBytes?: ArrayBuffer;
+  scene?: ParsedBimScene;
+}
+
+export interface ServerModelInfo {
+  id: string;
+  fileName: string;
+  format: string;
+  originalBytes: number;
+  glbBytes: number;
+  savingsPercent: number;
+  elementCount: number;
+  elementsWithGeometry: number;
+  triangleCount: number;
+  createdAtIso: string;
+  durationMs: number;
 }
 
 export interface ChatMessage {

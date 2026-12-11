@@ -46,13 +46,13 @@ export function TopHeader(props: TopHeaderProps) {
             <polyline points="17 8 12 3 7 8" />
             <line x1="12" y1="3" x2="12" y2="15" />
           </svg>
-          Abrir .IFC / .IFCZIP
+          Abrir .IFC / .GLB
         </label>
         <input
           id="ifc-file-input"
           className="visually-hidden"
           type="file"
-          accept=".ifc,.ifczip,.nwc,.nwd"
+          accept=".ifc,.ifczip,.glb,.gltf,.nwc,.nwd"
           multiple
           onChange={(e) => {
             if (e.target.files && e.target.files.length > 0) {

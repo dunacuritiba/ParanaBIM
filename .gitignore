@@ -8,4 +8,5 @@ tsconfig.tsbuildinfo
 .env.*.local
 *.local
 src/BimViewer.Web/App_Data/
+server/data/
 *.log

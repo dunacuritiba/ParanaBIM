@@ -43,12 +43,22 @@ export function HelpModal(props: HelpModalProps) {
         </div>
 
         <div>
-          <strong>Processamento Paralelo (1 Thread por Arquivo)</strong>
+          <strong>Conversão GLB/Meshopt + Processamento Paralelo (1 Thread por Arquivo)</strong>
           <p className="muted" style={{ margin: '0.3rem 0' }}>
-            Cada arquivo <code>.ifc</code> ou <code>.ifczip</code> selecionado abre sua própria thread dedicada em Web Worker (WebAssembly via <code>web-ifc</code>, até {props.workerConcurrency} arquivos simultâneos). Um único arquivo nunca é repartido entre threads, garantindo geometria íntegra sem corrupção, e o cache IndexedDB acelera reaberturas.
+            Quando o servidor conversor Node.js está online, arquivos <code>.ifc</code> são comprimidos em{' '}
+            <strong>Gzip no navegador</strong>, enviados em chunks paralelos de 5 MB e convertidos em uma thread{' '}
+            <code>worker_threads</code> dedicada por arquivo para <strong>.GLB com compressão Meshopt</strong>{' '}
+            (<code>EXT_meshopt_compression</code> + <code>KHR_mesh_quantization</code>), carregando direto na GPU e
+            sendo salvos no cache IndexedDB para abertura instantânea.
           </p>
           <p className="muted" style={{ margin: '0.3rem 0' }}>
-            <strong>Nota sobre .NWC/.NWD:</strong> Esta versão 100% React + TypeScript roda inteiramente no navegador sem backend .NET. Arquivos binários proprietários Navisworks devem ser exportados como <code>.IFC</code> antes do carregamento.
+            Em hospedagem estática (como GitHub Pages) ou offline, o sistema alterna automaticamente para Web Workers{' '}
+            <code>web-ifc</code> locais (até {props.workerConcurrency} arquivos simultâneos, 1 thread por arquivo) e
+            também aceita arquivos <code>.glb</code> / <code>.gltf</code> diretamente.
+          </p>
+          <p className="muted" style={{ margin: '0.3rem 0' }}>
+            <strong>Nota sobre .NWC/.NWD:</strong> Arquivos binários proprietários Navisworks devem ser exportados como{' '}
+            <code>.IFC</code> ou <code>.GLB</code> antes do carregamento.
           </p>
         </div>
 

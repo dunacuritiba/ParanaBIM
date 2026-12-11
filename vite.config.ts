@@ -54,6 +54,22 @@ function webIfcWasmPlugin(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [react(), webIfcWasmPlugin()],
+  server: {
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:5178',
+        changeOrigin: true
+      }
+    }
+  },
+  preview: {
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:5178',
+        changeOrigin: true
+      }
+    }
+  },
   worker: {
     format: 'es'
   },

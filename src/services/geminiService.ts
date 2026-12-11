@@ -1,6 +1,6 @@
 import { GoogleGenAI, Interactions } from '@google/genai';
 import { SECTOR_CATALOG, normalizeBimText } from '../bim/sectors';
-import type { ChatMessage, GeminiClientAction, ParsedBimScene } from '../types/bim';
+import type { BimSceneMetadata, ChatMessage, GeminiClientAction } from '../types/bim';
 
 const GEMINI_API_KEY = (import.meta.env.VITE_GEMINI_API_KEY as string | undefined)?.trim() || '';
 const GEMINI_MODEL = (import.meta.env.VITE_GEMINI_MODEL as string | undefined)?.trim() || 'gemini-3.5-flash-lite';
@@ -228,7 +228,7 @@ const BIM_TOOLS: Interactions.Tool[] = [
   }
 ];
 
-function executeSearchElements(args: Record<string, unknown>, scenes: ParsedBimScene[]) {
+function executeSearchElements(args: Record<string, unknown>, scenes: BimSceneMetadata[]) {
   const query = String(args.query || '').trim();
   const sectorFilter = typeof args.sectorId === 'string' ? args.sectorId : null;
   const limit = Math.max(1, Math.min(30, Number(args.limit) || 15));
@@ -286,7 +286,7 @@ function executeSearchElements(args: Record<string, unknown>, scenes: ParsedBimS
   return { totalHits, returnedCount: matches.length, elements: matches };
 }
 
-function executeGetElementProperties(args: Record<string, unknown>, scenes: ParsedBimScene[]) {
+function executeGetElementProperties(args: Record<string, unknown>, scenes: BimSceneMetadata[]) {
   const cid = String(args.compositeId || '');
   const [blockId, rawElId] = cid.split(':');
   const elId = Number(rawElId);
@@ -348,7 +348,7 @@ function extractTextFromSteps(steps: Interactions.Step[] | undefined): string {
 export async function askGeminiAssistant(params: {
   messages: ChatMessage[];
   context: GeminiAssistantContext | null;
-  scenes: ParsedBimScene[];
+  scenes: BimSceneMetadata[];
   screenshotDataUrl?: string | null;
   previousInteractionId?: string;
 }): Promise<GeminiAssistantReply> {
