@@ -31,6 +31,27 @@ import type {
 } from './types/bim';
 import { BimViewerEngine } from './viewer/BimViewerEngine';
 
+const CUSTOM_COLORS_KEY = 'paranabim_custom_colors_v1';
+
+interface StoredCustomColors {
+  sectorColors: Partial<Record<SectorId, string>>;
+  fileColors: Record<string, string>;
+}
+
+function loadStoredCustomColors(): StoredCustomColors {
+  try {
+    const raw = localStorage.getItem(CUSTOM_COLORS_KEY);
+    if (!raw) return { sectorColors: {}, fileColors: {} };
+    const parsed = JSON.parse(raw) as Partial<StoredCustomColors>;
+    return {
+      sectorColors: parsed.sectorColors || {},
+      fileColors: parsed.fileColors || {}
+    };
+  } catch {
+    return { sectorColors: {}, fileColors: {} };
+  }
+}
+
 function createClientId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
@@ -108,6 +129,22 @@ export function App() {
   const interactionIdRef = useRef<string | undefined>(undefined);
 
   const [sceneRev, setSceneRev] = useState(0);
+  const [customColors, setCustomColors] = useState<StoredCustomColors>(() => loadStoredCustomColors());
+
+  const persistCustomColors = useCallback(
+    (updater: StoredCustomColors | ((prev: StoredCustomColors) => StoredCustomColors)) => {
+      setCustomColors((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        try {
+          localStorage.setItem(CUSTOM_COLORS_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage quota issues
+        }
+        return next;
+      });
+    },
+    []
+  );
 
   const refreshCacheList = useCallback(async () => {
     const list = await bimCache.listRecords();
@@ -179,6 +216,8 @@ export function App() {
     });
 
     engineRef.current = engine;
+    const saved = loadStoredCustomColors();
+    engine.setCustomColors(saved.sectorColors, saved.fileColors);
     refreshCacheList();
 
     return () => {
@@ -659,6 +698,23 @@ export function App() {
           engineRef.current?.removeBlock(id, true);
           syncSectorAndBlockReactState();
         }}
+        onBlockColorChange={(id, hex) => {
+          const eng = engineRef.current;
+          if (!eng) return;
+          const target = eng.getBlockUiInfos().find((b) => b.id === id);
+          if (colorMode !== 'block') {
+            setColorMode('block');
+            eng.setColorMode('block');
+          }
+          eng.setBlockColor(id, hex);
+          if (target) {
+            persistCustomColors((prev) => ({
+              sectorColors: prev.sectorColors,
+              fileColors: { ...prev.fileColors, [target.fileName]: hex }
+            }));
+          }
+          syncSectorAndBlockReactState();
+        }}
         sectors={aggregated.sectors}
         hiddenSectors={hiddenSectors}
         ghostSectors={ghostSectors}
@@ -691,10 +747,33 @@ export function App() {
           engineRef.current?.toggleGhostSector(id);
           syncSectorAndBlockReactState();
         }}
+        onSectorColorChange={(id, hex) => {
+          const eng = engineRef.current;
+          if (!eng) return;
+          if (colorMode !== 'sector') {
+            setColorMode('sector');
+            eng.setColorMode('sector');
+          }
+          eng.setSectorColor(id, hex);
+          persistCustomColors((prev) => ({
+            sectorColors: { ...prev.sectorColors, [id]: hex },
+            fileColors: prev.fileColors
+          }));
+          syncSectorAndBlockReactState();
+        }}
         colorMode={colorMode}
         onColorModeChange={(m) => {
           setColorMode(m);
           engineRef.current?.setColorMode(m);
+        }}
+        hasCustomColors={
+          Object.keys(customColors.sectorColors).length > 0 ||
+          Object.keys(customColors.fileColors).length > 0
+        }
+        onResetCustomColors={() => {
+          engineRef.current?.resetCustomColors();
+          persistCustomColors({ sectorColors: {}, fileColors: {} });
+          syncSectorAndBlockReactState();
         }}
         explodeFactor={explodeFactor}
         onExplodeChange={(meters) => {
@@ -956,6 +1035,7 @@ export function App() {
         selectedInfo={selectedInfo}
         elements={aggregated.elements}
         hasHiddenElements={hasHiddenElements}
+        sectorColors={customColors.sectorColors}
         onSelectElement={(cid, zoom) => {
           engineRef.current?.selectElement(cid, zoom);
           setSelectedCompositeId(cid);

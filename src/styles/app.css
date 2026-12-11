@@ -381,6 +381,44 @@ dialog::backdrop {
   flex: none;
 }
 
+.color-swatch-input {
+  appearance: none;
+  -webkit-appearance: none;
+  inline-size: 18px;
+  block-size: 18px;
+  padding: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  flex: none;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.color-swatch-input:hover {
+  transform: scale(1.08);
+  border-color: var(--brand);
+}
+
+.color-swatch-input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.color-swatch-input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.color-swatch-input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 3px;
+}
+
+.color-swatch-input::-moz-color-swatch {
+  border: 0;
+  border-radius: 3px;
+}
+
 .row-title {
   flex: 1 1 auto;
   min-inline-size: 0;

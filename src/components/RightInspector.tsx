@@ -22,6 +22,7 @@ interface RightInspectorProps {
     levelName: string | null;
   }>;
   hasHiddenElements: boolean;
+  sectorColors?: Partial<Record<SectorId, string>>;
   onSelectElement: (compositeId: string, zoomTo: boolean) => void;
   onMeasureElement: (compositeId: string) => void;
   onHideElement: (compositeId: string) => void;
@@ -107,7 +108,12 @@ export function RightInspector(props: RightInspectorProps) {
               <div className="row-top">
                 <span
                   className="color-dot"
-                  style={{ background: SECTOR_BY_ID.get(props.selectedInfo.element.sectorId)?.color || '#94a3b8' }}
+                  style={{
+                    background:
+                      props.sectorColors?.[props.selectedInfo.element.sectorId] ||
+                      SECTOR_BY_ID.get(props.selectedInfo.element.sectorId)?.color ||
+                      '#94a3b8'
+                  }}
                 />
                 <span className="row-title" title={props.selectedInfo.element.name}>
                   {props.selectedInfo.element.name}

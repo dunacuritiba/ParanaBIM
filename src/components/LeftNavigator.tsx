@@ -18,6 +18,7 @@ interface LeftNavigatorProps {
   onAlignBlockMode: (blockId: string, mode: BlockAlignMode) => void;
   onFocusBlock: (blockId: string) => void;
   onRemoveBlock: (blockId: string) => void;
+  onBlockColorChange: (blockId: string, color: string) => void;
 
   sectors: SectorStat[];
   hiddenSectors: ReadonlySet<SectorId>;
@@ -30,9 +31,12 @@ interface LeftNavigatorProps {
   onToggleSectorVisible: (id: SectorId, visible: boolean) => void;
   onIsolateSector: (id: SectorId) => void;
   onToggleSectorGhost: (id: SectorId) => void;
+  onSectorColorChange: (id: SectorId, color: string) => void;
 
   colorMode: ColorMode;
   onColorModeChange: (mode: ColorMode) => void;
+  hasCustomColors: boolean;
+  onResetCustomColors: () => void;
   explodeFactor: number;
   onExplodeChange: (meters: number) => void;
 
@@ -99,7 +103,14 @@ export function LeftNavigator(props: LeftNavigatorProps) {
           props.blocks.map((b) => (
             <div className="block-card" key={b.id}>
               <div className="row-top">
-                <span className="color-dot" style={{ background: b.color }} />
+                <input
+                  type="color"
+                  className="color-swatch-input"
+                  value={b.color}
+                  aria-label={`Editar cor do arquivo ${b.fileName}`}
+                  title="Clique para editar a cor que representa este arquivo"
+                  onChange={(e) => props.onBlockColorChange(b.id, e.target.value)}
+                />
                 <span className="row-title" title={b.fileName}>
                   {b.fileName}
                 </span>
@@ -179,20 +190,33 @@ export function LeftNavigator(props: LeftNavigatorProps) {
           </button>
         </div>
 
-        <label style={{ display: 'block', fontSize: '0.72rem', marginBlockEnd: '0.2rem' }} className="muted">
-          Esquema de Cores
-          <select
-            className="compact-select"
-            style={{ marginBlockStart: '0.2rem', marginBlockEnd: '0.45rem' }}
-            value={props.colorMode}
-            onChange={(e) => props.onColorModeChange(e.target.value as ColorMode)}
-          >
-            <option value="sector">Colorir por Setor / Disciplina</option>
-            <option value="block">Colorir por Arquivo / Bloco</option>
-            <option value="original">Materiais Originais IFC</option>
-            <option value="technical">Modelo Técnico Neutro</option>
-          </select>
-        </label>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', marginBlockEnd: '0.2rem' }}>
+          <label htmlFor="color-scheme-select" style={{ fontSize: '0.72rem' }} className="muted">
+            Esquema de Cores
+          </label>
+          {props.hasCustomColors && (
+            <button
+              type="button"
+              className="btn btn-xs btn-ghost"
+              title="Restaurar paleta padrão de arquivos e disciplinas"
+              onClick={props.onResetCustomColors}
+            >
+              Restaurar Cores
+            </button>
+          )}
+        </div>
+        <select
+          id="color-scheme-select"
+          className="compact-select"
+          style={{ marginBlockEnd: '0.45rem' }}
+          value={props.colorMode}
+          onChange={(e) => props.onColorModeChange(e.target.value as ColorMode)}
+        >
+          <option value="sector">Colorir por Setor / Disciplina</option>
+          <option value="block">Colorir por Arquivo / Bloco</option>
+          <option value="original">Materiais Originais IFC</option>
+          <option value="technical">Modelo Técnico Neutro</option>
+        </select>
 
         <div className="cut-row">
           <div className="cut-label">
@@ -220,7 +244,14 @@ export function LeftNavigator(props: LeftNavigatorProps) {
           return (
             <div className="sector-row" key={sec.id}>
               <div className="row-top">
-                <span className="color-dot" style={{ background: sec.color }} />
+                <input
+                  type="color"
+                  className="color-swatch-input"
+                  value={sec.color}
+                  aria-label={`Editar cor da disciplina ${sec.name}`}
+                  title="Clique para editar a cor desta disciplina"
+                  onChange={(e) => props.onSectorColorChange(sec.id, e.target.value)}
+                />
                 <span className="row-title" title={sec.description}>
                   {sec.name}
                 </span>

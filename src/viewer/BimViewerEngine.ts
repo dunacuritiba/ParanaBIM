@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { computeClipBasis, computeClipRotationFromYUpNormal, isClipAxesRotated } from '../bim/clipMath';
-import { SECTOR_EXPLODE_RANK } from '../bim/sectors';
+import { SECTOR_BY_ID, SECTOR_EXPLODE_RANK } from '../bim/sectors';
 import type {
   BimBounds,
   BlockAlignMode,
@@ -159,6 +159,8 @@ export class BimViewerEngine {
   private blockOrder: string[] = [];
   private nextColorSeq = 0;
   private materialPool = new Map<string, THREE.Material>();
+  private customSectorColors = new Map<SectorId, string>();
+  private customFileColors = new Map<string, string>();
   private totalTriangles = 0;
   private currentShadowMapSize = 2048;
   private userOverrodeLightweight = false;
@@ -786,7 +788,10 @@ export class BimViewerEngine {
       this.removeBlock(blockId, false);
     }
 
-    const blockColor = existingColor || BLOCK_PALETTE[this.nextColorSeq++ % BLOCK_PALETTE.length];
+    const blockColor =
+      existingColor ||
+      this.customFileColors.get(sceneData.summary.fileName) ||
+      BLOCK_PALETTE[this.nextColorSeq++ % BLOCK_PALETTE.length];
     const blockGroup = new THREE.Group();
     blockGroup.name = `block_${blockId}`;
 
@@ -1046,6 +1051,55 @@ export class BimViewerEngine {
     this.fitBounds(bounds);
   }
 
+  setCustomColors(sectorColors: Partial<Record<SectorId, string>>, fileColors: Record<string, string>): void {
+    this.customSectorColors.clear();
+    for (const [secId, hex] of Object.entries(sectorColors)) {
+      if (hex) this.customSectorColors.set(secId as SectorId, hex);
+    }
+    this.customFileColors.clear();
+    for (const [fileName, hex] of Object.entries(fileColors)) {
+      if (hex) this.customFileColors.set(fileName, hex);
+    }
+    for (const block of this.blocks.values()) {
+      const override = this.customFileColors.get(block.scene.summary.fileName);
+      if (override) block.blockColor = override;
+    }
+    this.refreshVisualState(false);
+    this.emitBlocksChanged();
+  }
+
+  setBlockColor(blockId: string, hexColor: string): void {
+    const block = this.blocks.get(blockId);
+    if (!block) return;
+    block.blockColor = hexColor;
+    this.customFileColors.set(block.scene.summary.fileName, hexColor);
+    this.refreshVisualState(false);
+    this.emitBlocksChanged();
+  }
+
+  setSectorColor(sectorId: SectorId, hexColor: string): void {
+    this.customSectorColors.set(sectorId, hexColor);
+    this.refreshVisualState(false);
+  }
+
+  getSectorColor(sectorId: SectorId): string {
+    return this.customSectorColors.get(sectorId) || SECTOR_BY_ID.get(sectorId)?.color || '#94a3b8';
+  }
+
+  resetCustomColors(): void {
+    this.customSectorColors.clear();
+    this.customFileColors.clear();
+    let idx = 0;
+    for (const id of this.blockOrder) {
+      const block = this.blocks.get(id);
+      if (block) {
+        block.blockColor = BLOCK_PALETTE[idx++ % BLOCK_PALETTE.length];
+      }
+    }
+    this.refreshVisualState(false);
+    this.emitBlocksChanged();
+  }
+
   getBlockCount(): number {
     return this.blocks.size;
   }
@@ -1226,7 +1280,7 @@ export class BimViewerEngine {
         batch.mesh.position.set(0, explodeY, 0);
 
         const isGhost = block.ghost || this.state.ghostSectors.has(secId);
-        let colorHex = batch.defaultBaseColor;
+        let colorHex = this.customSectorColors.get(secId) || batch.defaultBaseColor;
         let useVertexColors = false;
 
         if (colorMode === 'block') {
@@ -2701,12 +2755,13 @@ export class BimViewerEngine {
       totalTriangles += s.triangleCount;
 
       for (const sec of s.sectors) {
+        const resolvedColor = this.customSectorColors.get(sec.id) || sec.color;
         const existing = sectorMap.get(sec.id);
         if (existing) {
           existing.elementCount += sec.elementCount;
           existing.instanceCount += sec.instanceCount;
         } else {
-          sectorMap.set(sec.id, { ...sec });
+          sectorMap.set(sec.id, { ...sec, color: resolvedColor });
         }
       }
 
