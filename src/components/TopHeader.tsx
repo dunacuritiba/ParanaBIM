@@ -1,9 +1,6 @@
-import type { AuthSession } from '../auth/prGovAuth';
 import type { ViewMode } from '../types/bim';
 
 interface TopHeaderProps {
-  user: AuthSession;
-  onSignOut: () => void;
   viewMode: ViewMode;
   onViewModeChange: (mode: ViewMode) => void;
   onUploadFiles: (files: FileList | File[]) => void;
@@ -117,25 +114,6 @@ export function TopHeader(props: TopHeaderProps) {
         <button type="button" className="btn btn-ghost" onClick={props.onOpenHelp}>
           Ajuda
         </button>
-
-        <div className="user-pill" title={`Autenticado como ${props.user.name} (${props.user.email})`}>
-          {props.user.picture ? (
-            <img src={props.user.picture} alt="" className="user-avatar" referrerPolicy="no-referrer" />
-          ) : (
-            <span className="user-avatar-fallback" aria-hidden="true">
-              {props.user.name.slice(0, 1).toUpperCase()}
-            </span>
-          )}
-          <span className="user-email mono">{props.user.email}</span>
-          <button
-            type="button"
-            className="btn btn-xs btn-ghost"
-            title="Encerrar sessão institucional"
-            onClick={props.onSignOut}
-          >
-            Sair
-          </button>
-        </div>
       </div>
     </header>
   );

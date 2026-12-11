@@ -27,12 +27,9 @@ npm test
 npm run build
 ```
 
-Configure suas credenciais localmente em `.env.local` (ignorado pelo git; veja `.env.example`):
+Configure a chave fixa localmente em `.env.local` (ignorado pelo git):
 
 ```env
-VITE_GOOGLE_CLIENT_ID=seu_client_id.apps.googleusercontent.com
 VITE_GEMINI_API_KEY=sua_chave_aqui
 VITE_GEMINI_MODEL=gemini-3.5-flash-lite
 ```
-
-No GitHub Pages, adicione `VITE_GOOGLE_CLIENT_ID` (obrigatório para o login Google Workspace `*.pr.gov.br`) e opcionalmente `VITE_GEMINI_API_KEY` em **Settings → Secrets and variables → Actions**. No Google Cloud Console, autorize as origens JavaScript `http://localhost:5173` e `https://dunacuritiba.github.io` no Client ID OAuth 2.0 Web.
