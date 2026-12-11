@@ -1,8 +1,0 @@
-<Solution>
-  <Folder Name="/src/">
-    <Project Path="src/BimViewer.Web/BimViewer.Web.csproj" />
-  </Folder>
-  <Folder Name="/tests/">
-    <Project Path="tests/BimViewer.Tests/BimViewer.Tests.csproj" />
-  </Folder>
-</Solution>

@@ -1,6 +1,11 @@
-bin/
-obj/
-*.user
-*.suo
-.vs/
+node_modules/
+dist/
+_site/
+coverage/
+.vite/
+tsconfig.tsbuildinfo
+.env.local
+.env.*.local
+*.local
 src/BimViewer.Web/App_Data/
+*.log
