@@ -33,7 +33,12 @@ function resolveApiBase(): string | null {
   }
   if (typeof window !== 'undefined') {
     const host = window.location.hostname;
-    if (host === 'localhost' || host === '127.0.0.1') {
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host.endsWith('.onrender.com') ||
+      import.meta.env.VITE_SAME_ORIGIN_API === 'true'
+    ) {
       return '';
     }
   }
@@ -64,12 +69,17 @@ async function tryGzipCompressBlob(
   return { payload: rawBlob, gzipped: false };
 }
 
-export async function checkBackendHealth(timeoutMs = 1500): Promise<BackendHealthInfo | null> {
+export async function checkBackendHealth(timeoutMs?: number): Promise<BackendHealthInfo | null> {
   const apiBase = resolveApiBase();
   if (apiBase === null) return null;
 
+  const isRemoteHost =
+    apiBase.length > 0 ||
+    (typeof window !== 'undefined' && window.location.hostname.endsWith('.onrender.com'));
+  const resolvedTimeout = timeoutMs ?? (isRemoteHost ? 6000 : 1500);
+
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const timer = setTimeout(() => ctrl.abort(), resolvedTimeout);
   try {
     const res = await fetch(`${apiBase}/api/health`, {
       method: 'GET',

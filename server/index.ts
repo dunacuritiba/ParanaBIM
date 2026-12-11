@@ -13,12 +13,22 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 5178);
-const HOST = process.env.HOST || '127.0.0.1';
+const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = path.resolve(__dirname, 'data');
 const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 const MODELS_DIR = path.join(DATA_DIR, 'models');
 const MODELS_INDEX_PATH = path.join(MODELS_DIR, 'index.json');
-const MAX_WORKERS = Math.max(1, Math.min(4, os.cpus().length || 2));
+const DIST_DIR = path.resolve(__dirname, '..', 'dist');
+
+const TOTAL_RAM_MB = Math.round(os.totalmem() / (1024 * 1024));
+const DEFAULT_MAX_WORKERS =
+  process.env.RENDER || TOTAL_RAM_MB <= 1024
+    ? 1
+    : Math.max(1, Math.min(4, os.cpus().length || 2));
+const MAX_WORKERS = Math.max(
+  1,
+  Math.min(4, Number(process.env.MAX_WORKERS) || DEFAULT_MAX_WORKERS)
+);
 
 interface UploadSessionMeta {
   uploadId: string;
@@ -439,6 +449,26 @@ async function createServerApp() {
     await updateModelsIndex((list) => list.filter((item) => item.id !== modelId));
     res.json({ ok: true, id: modelId });
   });
+
+  if (fs.existsSync(DIST_DIR)) {
+    app.use(
+      express.static(DIST_DIR, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.wasm')) {
+            res.setHeader('Content-Type', 'application/wasm');
+          }
+        }
+      })
+    );
+
+    app.get('/{*splat}', (req, res, next) => {
+      if (req.path.startsWith('/api/')) {
+        next();
+        return;
+      }
+      res.sendFile(path.join(DIST_DIR, 'index.html'));
+    });
+  }
 
   return app;
 }
