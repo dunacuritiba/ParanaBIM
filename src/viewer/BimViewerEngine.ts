@@ -172,7 +172,7 @@ export class BimViewerEngine {
   private slicePlaneMesh!: THREE.Mesh;
   private sectionBoxWire!: THREE.LineSegments;
   private bgTextures: Record<string, THREE.CanvasTexture> = {};
-  private currentTheme: 'dark' | 'light' = 'dark';
+  private currentTheme: 'dark' | 'light' = 'light';
 
   private readonly edgeMaterial: THREE.LineBasicMaterial;
   private readonly selectedMaterial: THREE.MeshLambertMaterial;
@@ -234,7 +234,7 @@ export class BimViewerEngine {
     this.renderer.shadowMap.needsUpdate = true;
 
     this.scene = new THREE.Scene();
-    this.scene.background = this.getStudioBackgroundTexture('dark');
+    this.scene.background = this.getStudioBackgroundTexture('light');
     this.selectionHighlightGroup.name = 'selection_highlight';
     this.measureGroup.add(this.pendingMeasureGroup);
     this.scene.add(this.modelGroup, this.selectionHighlightGroup, this.helpersGroup, this.measureGroup);
@@ -348,7 +348,7 @@ export class BimViewerEngine {
   }
 
   private setupLights(): void {
-    this.hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x334155, 0.95);
+    this.hemiLight = new THREE.HemisphereLight(0xf8fafc, 0xcbd5e1, 1.05);
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xfffbeb, 1.55);
@@ -686,9 +686,9 @@ export class BimViewerEngine {
     const ctx = c.getContext('2d')!;
     const grad = ctx.createLinearGradient(0, 0, 0, 256);
     if (theme === 'light') {
-      grad.addColorStop(0, '#f5f7fa');
-      grad.addColorStop(0.55, '#eaedf3');
-      grad.addColorStop(1, '#d4dde8');
+      grad.addColorStop(0, '#f8fafc');
+      grad.addColorStop(0.55, '#eef3f9');
+      grad.addColorStop(1, '#dde6f0');
     } else {
       grad.addColorStop(0, '#222731');
       grad.addColorStop(0.52, '#181c23');
@@ -710,17 +710,21 @@ export class BimViewerEngine {
     this.scene.background = this.getStudioBackgroundTexture(theme);
     if (theme === 'light') {
       this.edgeMaterial.color.setHex(0x1e293b);
-      this.edgeMaterial.opacity = this.viewMode.startsWith('2d') ? 0.58 : 0.32;
-      (this.gridMajor.material as THREE.Material).opacity = 0.22;
-      (this.gridMinor.material as THREE.Material).opacity = 0.08;
+      this.edgeMaterial.opacity = this.viewMode.startsWith('2d') ? 0.58 : 0.30;
+      (this.gridMajor.material as THREE.Material).opacity = 0.28;
+      (this.gridMinor.material as THREE.Material).opacity = 0.14;
       (this.shadowGround.material as THREE.Material).opacity = 0.14;
-      this.scene.environmentIntensity = 0.5;
+      this.hemiLight.groundColor.setHex(0xcbd5e1);
+      this.hemiLight.intensity = 1.05;
+      this.scene.environmentIntensity = 0.65;
     } else {
       this.edgeMaterial.color.setHex(0x0b0f17);
       this.edgeMaterial.opacity = this.viewMode.startsWith('2d') ? 0.68 : 0.34;
       (this.gridMajor.material as THREE.Material).opacity = 0.24;
       (this.gridMinor.material as THREE.Material).opacity = 0.09;
       (this.shadowGround.material as THREE.Material).opacity = 0.22;
+      this.hemiLight.groundColor.setHex(0x334155);
+      this.hemiLight.intensity = 0.95;
       this.scene.environmentIntensity = 0.65;
     }
     this.requestRender();

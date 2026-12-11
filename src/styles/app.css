@@ -1,5 +1,5 @@
 :root {
-  color-scheme: dark light;
+  color-scheme: light;
 
   --bg-app: light-dark(#edf2f7, #0b111a);
   --bg-surface: light-dark(#ffffff, #111927);
@@ -513,7 +513,7 @@ input[type="range"].studio-range::-moz-range-thumb {
   min-inline-size: 0;
   min-block-size: 0;
   overflow: clip;
-  background: #0d1420;
+  background: light-dark(#e9eff6, #0d1420);
 }
 
 .bim-canvas {

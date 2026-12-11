@@ -43,7 +43,7 @@ export function App() {
   const compassAxesRef = useRef<SVGGElement>(null);
   const engineRef = useRef<BimViewerEngine | null>(null);
 
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [theme, setTheme] = useState<'dark' | 'light'>('light');
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
 
