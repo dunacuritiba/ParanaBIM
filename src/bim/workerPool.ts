@@ -11,8 +11,10 @@ export interface FileParseTaskOptions {
 }
 
 function resolveWasmBaseUrl(): string {
-  if (typeof window === 'undefined') return '/wasm/';
-  return new URL('./wasm/', window.location.href).href;
+  if (import.meta.env.DEV) {
+    return new URL(/* @vite-ignore */ '../../wasm/', import.meta.url).href;
+  }
+  return new URL(/* @vite-ignore */ '../wasm/', import.meta.url).href;
 }
 
 /**
