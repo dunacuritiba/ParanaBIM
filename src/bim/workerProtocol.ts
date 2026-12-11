@@ -7,6 +7,7 @@ export interface ParseIfcWorkerRequest {
   fileName: string;
   fileSizeBytes: number;
   isDemo?: boolean;
+  encodeGlbForCache?: boolean;
   wasmBaseUrl: string;
   buffer: ArrayBuffer;
 }
@@ -22,6 +23,7 @@ export type IfcWorkerOutboundMessage =
       type: 'result';
       taskId: number;
       scene: ParsedBimScene;
+      glbBytes?: ArrayBuffer;
     }
   | {
       type: 'error';

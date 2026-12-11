@@ -396,31 +396,51 @@ export async function parseIfcBuffer(options: ParseIfcOptions): Promise<ParsedBi
   onProgress?.(6, 'Preparando runtime Web-IFC...');
   const api = await getIfcApi(wasmBaseUrl);
 
-  let ifcBytes: Uint8Array;
   let format: BimModelSummary['format'] = isDemo ? 'DEMO' : 'IFC';
-  if (lowerName.endsWith('.ifczip')) {
-    format = 'IFCZIP';
-    onProgress?.(12, 'Descompactando pacote .ifczip...');
-    const entries = unzipSync(new Uint8Array(buffer));
-    const ifcKey = Object.keys(entries).find((k) => k.toLowerCase().endsWith('.ifc'));
-    if (!ifcKey) {
-      throw new Error(`O arquivo comprimido "${fileName}" não contém nenhum arquivo .ifc.`);
+  let modelID = -1;
+  {
+    let ifcBytes: Uint8Array | null = null;
+    if (lowerName.endsWith('.ifczip')) {
+      format = 'IFCZIP';
+      onProgress?.(12, 'Descompactando pacote .ifczip...');
+      let entries: Record<string, Uint8Array> | null = unzipSync(new Uint8Array(buffer));
+      const ifcKey = Object.keys(entries).find((k) => k.toLowerCase().endsWith('.ifc'));
+      if (!ifcKey) {
+        entries = null;
+        throw new Error(`O arquivo comprimido "${fileName}" não contém nenhum arquivo .ifc.`);
+      }
+      ifcBytes = entries[ifcKey];
+      entries = null;
+    } else {
+      ifcBytes = new Uint8Array(buffer);
     }
-    ifcBytes = entries[ifcKey];
-  } else {
-    ifcBytes = new Uint8Array(buffer);
-  }
 
-  onProgress?.(18, 'Lendo schema STEP e geometria IFC...');
-  const modelID = api.OpenModel(ifcBytes, {
-    COORDINATE_TO_ORIGIN: false,
-    CIRCLE_SEGMENTS: 12
-  });
+    onProgress?.(18, 'Lendo schema STEP e geometria IFC...');
+    modelID = api.OpenModel(ifcBytes, {
+      COORDINATE_TO_ORIGIN: false,
+      CIRCLE_SEGMENTS: 12
+    });
+    // Libera imediatamente os bytes brutos do IFC após ingestão para memória WASM
+    ifcBytes = null;
+  }
+  (options as { buffer?: ArrayBuffer }).buffer = undefined;
+
   if (modelID < 0) {
     throw new Error(`Não foi possível abrir "${fileName}" como arquivo IFC válido.`);
   }
 
   const warnings: string[] = [];
+  let modelClosed = false;
+
+  const closeModelOnce = () => {
+    if (modelClosed) return;
+    modelClosed = true;
+    try {
+      api.CloseModel(modelID);
+    } catch {
+      // Ignore cleanup errors
+    }
+  };
 
   try {
     const unitScale = extractLinearUnitScale(api, modelID);
@@ -789,6 +809,9 @@ export async function parseIfcBuffer(options: ParseIfcOptions): Promise<ParsedBi
       elementLookup.set(id, el);
     }
 
+    // Toda geometria, árvore espacial e PropertySets foram extraídos: libera o modelo WASM agora
+    closeModelOnce();
+
     // Classify sectors after parent/pset lookup is complete
     const sectorCounts = new Map<SectorId, { elementCount: number; instanceCount: number }>();
     let elementsWithGeometry = 0;
@@ -872,11 +895,16 @@ export async function parseIfcBuffer(options: ParseIfcOptions): Promise<ParsedBi
       if (curItems.length > 0) {
         batches.push(mergeBucketChunk(bucket, curItems, geomCache, curVerts, curTris, shiftX, shiftY, shiftZ));
       }
+      bucket.items.length = 0;
 
       processedBuckets++;
       const pct = 75 + Math.round((processedBuckets / Math.max(1, bucketValues.length)) * 20);
       onProgress?.(pct, `Construindo lotes WebGL (${processedBuckets}/${bucketValues.length})...`);
     }
+
+    buckets.clear();
+    geomCache.clear();
+    placedItemsByEl.clear();
 
     if (elementsWithGeometry === 0) {
       warnings.push('Nenhuma geometria sólida 3D encontrada neste arquivo IFC.');
@@ -923,10 +951,6 @@ export async function parseIfcBuffer(options: ParseIfcOptions): Promise<ParsedBi
       batches
     };
   } finally {
-    try {
-      api.CloseModel(modelID);
-    } catch {
-      // Ignore cleanup errors
-    }
+    closeModelOnce();
   }
 }

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { bimCache } from './bim/cache';
-import { buildGlbFromParsedScene } from './bim/glbCodec';
 import { parseGlbBuffer, type LoadedGlbScene } from './bim/glbLoader';
 import { generateAngledAnnexIfcBytes, generateSampleIfcBytes } from './bim/sampleIfc';
 import { bimWorkerPool } from './bim/workerPool';
@@ -358,19 +357,20 @@ export function App() {
             st.stage = 'Verificando cache local (IndexedDB)...';
             publishProgress();
 
-            const cached = await bimCache.findByFingerprint(fingerprint);
+            let cached = await bimCache.findByFingerprint(fingerprint);
             if (cached) {
               if (cached.glbBytes) {
                 st.percent = 82;
                 st.stage = 'Decodificando GLB Meshopt do cache...';
                 publishProgress();
-                const glbScene = await parseGlbBuffer(cached.glbBytes.slice(0), {
+                const glbScene = await parseGlbBuffer(cached.glbBytes, {
                   blockId: cached.id,
                   fileName: cached.fileName,
                   fileSizeBytes: cached.fileSizeBytes,
                   originalFormat: cached.format,
                   originalFileSizeBytes: cached.fileSizeBytes
                 });
+                cached = null;
                 attachSceneOrGlb({ kind: 'glb', data: glbScene }, idx === 0 && engineRef.current?.getBlockCount() === 0);
                 st.percent = 100;
                 st.stage = 'Restaurado do cache GLB (GPU)';
@@ -379,20 +379,23 @@ export function App() {
                 return;
               }
               if (cached.scene) {
-                attachSceneOrGlb({ kind: 'scene', data: cached.scene }, idx === 0 && engineRef.current?.getBlockCount() === 0);
+                const cachedScene = cached.scene;
+                cached = null;
+                attachSceneOrGlb({ kind: 'scene', data: cachedScene }, idx === 0 && engineRef.current?.getBlockCount() === 0);
                 st.percent = 100;
                 st.stage = 'Carregado do cache IndexedDB';
                 st.done = true;
                 publishProgress();
                 return;
               }
+              cached = null;
             }
 
             st.percent = 8;
             st.stage = 'Lendo arquivo no navegador...';
             publishProgress();
 
-            const buffer = await item.getBuffer();
+            let buffer: ArrayBuffer | null = await item.getBuffer();
             const blockId = `blk_${Date.now().toString(36)}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
 
             if (isDirectGlb) {
@@ -400,7 +403,7 @@ export function App() {
               st.stage = 'Decodificando GLB / Meshopt na GPU...';
               publishProgress();
 
-              const glbScene = await parseGlbBuffer(buffer.slice(0), {
+              const glbScene = await parseGlbBuffer(buffer, {
                 blockId,
                 fileName: item.fileName,
                 fileSizeBytes: item.fileSizeBytes,
@@ -419,6 +422,7 @@ export function App() {
                 elementsWithGeometry: glbScene.summary.elementsWithGeometry,
                 glbBytes: buffer
               });
+              buffer = null;
 
               attachSceneOrGlb({ kind: 'glb', data: glbScene }, idx === 0 && engineRef.current?.getBlockCount() === 0);
               st.percent = 100;
@@ -439,8 +443,10 @@ export function App() {
                   publishProgress();
                 }
               });
+              // Descarta o buffer bruto do .IFC assim que o upload/conversão termina
+              buffer = null;
 
-              const glbScene = await parseGlbBuffer(glbBytes.slice(0), {
+              const glbScene = await parseGlbBuffer(glbBytes, {
                 blockId: modelInfo.id,
                 fileName: modelInfo.fileName,
                 fileSizeBytes: modelInfo.originalBytes,
@@ -476,33 +482,25 @@ export function App() {
               return;
             }
 
-            // Modo Estático / Fallback (GitHub Pages): 1 Web Worker por arquivo + geração local de GLB para cache
-            const scene = await bimWorkerPool.parseFile({
+            // Modo Estático / Fallback (GitHub Pages): todo parsing WASM + compactação GLB ocorre no Web Worker dedicado
+            const { scene, glbBytes: compactGlbBuf } = await bimWorkerPool.parseFile({
               blockId,
               fileName: item.fileName,
               fileSizeBytes: item.fileSizeBytes,
               buffer,
               isDemo: item.isDemo,
+              encodeGlbForCache: true,
               onProgress: (pct, stage) => {
-                st.percent = Math.max(st.percent, Math.round(pct * 0.9));
+                st.percent = Math.max(st.percent, pct);
                 st.stage = stage;
                 publishProgress();
               }
             });
+            buffer = null;
 
-            st.percent = 93;
-            st.stage = 'Compactando cache local em GLB (Meshopt)...';
+            st.percent = 97;
+            st.stage = 'Gravando no cache local (IndexedDB)...';
             publishProgress();
-
-            let compactGlbBuf: ArrayBuffer | undefined;
-            try {
-              const encoded = await buildGlbFromParsedScene(scene);
-              compactGlbBuf = encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer;
-              scene.summary.glbByteLength = compactGlbBuf.byteLength;
-              scene.summary.sourceFormat = scene.summary.format;
-            } catch {
-              compactGlbBuf = undefined;
-            }
 
             await bimCache.putRecord({
               id: scene.summary.id,
@@ -522,7 +520,7 @@ export function App() {
             st.percent = 100;
             st.stage = compactGlbBuf
               ? `Concluído (cache GLB ${Math.max(1, Math.round(compactGlbBuf.byteLength / 1024))} KB)`
-              : 'Concluído na thread';
+              : 'Concluído no Web Worker';
             st.done = true;
             publishProgress();
           } catch (err) {
@@ -1238,7 +1236,7 @@ export function App() {
           const rec = await bimCache.getById(id);
           if (!rec) return;
           if (rec.glbBytes) {
-            const glbScene = await parseGlbBuffer(rec.glbBytes.slice(0), {
+            const glbScene = await parseGlbBuffer(rec.glbBytes, {
               blockId: rec.id,
               fileName: rec.fileName,
               fileSizeBytes: rec.fileSizeBytes,
@@ -1277,7 +1275,7 @@ export function App() {
             setLibraryOpen(false);
             setStatusBanner(`Baixando GLB otimizado de "${srv.fileName}"...`);
             const glbBytes = await downloadServerGlbBytes(srv.id);
-            const glbScene = await parseGlbBuffer(glbBytes.slice(0), {
+            const glbScene = await parseGlbBuffer(glbBytes, {
               blockId: srv.id,
               fileName: srv.fileName,
               fileSizeBytes: srv.originalBytes,

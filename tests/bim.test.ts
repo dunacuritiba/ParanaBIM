@@ -134,6 +134,9 @@ describe('Meshopt GLB conversion & Three.js GLTFLoader roundtrip', () => {
       originalFileSizeBytes: bytes.byteLength
     });
 
+    // Verify parseGlbBuffer leaves glbBuffer non-detached so IndexedDB caching can reuse the same ArrayBuffer
+    expect(glbBuffer.byteLength).toBe(glbUint8.byteLength);
+
     expect(decoded.summary.format).toBe('GLB');
     expect(decoded.summary.sourceFormat).toBe('IFC');
     expect(decoded.summary.elementsWithGeometry).toBe(scene.summary.elementsWithGeometry);

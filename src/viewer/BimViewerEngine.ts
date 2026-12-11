@@ -201,6 +201,10 @@ export class BimViewerEngine {
 
   private zoomVelocity = 0;
   private zoomPointer: { x: number; y: number } | null = null;
+  public isCameraMoving = false;
+  private isOrbitDragging = false;
+  private isPointerDraggingCamera = false;
+  private cameraSettleTimer: ReturnType<typeof setTimeout> | null = null;
   private isInteracting = false;
   private deferEdgesDuringMotion = false;
   private lastRenderMs = 0;
@@ -433,8 +437,15 @@ export class BimViewerEngine {
   private readonly onControlsStart = () => {
     this.cameraAnim = null;
     this.zoomVelocity = 0;
+    this.isOrbitDragging = true;
     this.markInteracting();
     this.requestRender();
+  };
+
+  private readonly onControlsEnd = () => {
+    this.isOrbitDragging = false;
+    this.isPointerDraggingCamera = false;
+    this.scheduleCameraSettle();
   };
 
   private readonly onControlsChange = () => {
@@ -453,31 +464,72 @@ export class BimViewerEngine {
 
     this.zoomVelocity = Math.max(-0.16, Math.min(0.16, this.zoomVelocity + delta * 0.00036));
     this.zoomPointer = { x: e.clientX, y: e.clientY };
+    this.markCameraMoving();
     this.markInteracting();
     this.requestRender();
   };
 
   private readonly onPointerDown = (e: PointerEvent) => {
+    this.isPointerDraggingCamera = false;
     if (e.button === 0) {
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
+    } else if (e.button === 1 || e.button === 2) {
+      // Botão do meio/direito inicia Pan imediatamente
+      this.markCameraMoving();
+    }
+  };
+
+  private readonly onPointerMove = (e: PointerEvent) => {
+    if (this.pointerDownPos && e.buttons !== 0) {
+      const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
+      if (dist > 4) {
+        this.isPointerDraggingCamera = true;
+        this.markCameraMoving();
+      }
+    }
+
+    // Bloqueia qualquer cálculo de hover/seleção do Raycaster durante zoom ou rotação da câmera
+    if (this.isCameraMoving || this.isPointerDraggingCamera) {
+      return;
     }
   };
 
   private readonly onPointerUp = (e: PointerEvent) => {
+    const wasDraggingCamera = this.isPointerDraggingCamera;
+    this.isPointerDraggingCamera = false;
     if (e.button !== 0 || !this.pointerDownPos) return;
     const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
     this.pointerDownPos = null;
-    if (dist <= 5) {
+    if (!wasDraggingCamera && dist <= 5) {
       this.handleCanvasClick(e);
     }
   };
 
   private bindEvents(): void {
     this.controls.addEventListener('start', this.onControlsStart);
+    this.controls.addEventListener('end', this.onControlsEnd);
     this.controls.addEventListener('change', this.onControlsChange);
     this.canvas.addEventListener('wheel', this.onCanvasWheel, { passive: false, capture: true });
     this.canvas.addEventListener('pointerdown', this.onPointerDown);
+    this.canvas.addEventListener('pointermove', this.onPointerMove, { passive: true });
     this.canvas.addEventListener('pointerup', this.onPointerUp);
+  }
+
+  private markCameraMoving(): void {
+    this.isCameraMoving = true;
+    this.scheduleCameraSettle();
+  }
+
+  private scheduleCameraSettle(): void {
+    if (this.cameraSettleTimer) clearTimeout(this.cameraSettleTimer);
+    this.cameraSettleTimer = setTimeout(() => {
+      if (this.disposed) return;
+      if (this.isOrbitDragging || this.cameraAnim || Math.abs(this.zoomVelocity) >= 1e-4) {
+        this.scheduleCameraSettle();
+        return;
+      }
+      this.isCameraMoving = false;
+    }, 115);
   }
 
   requestRender(): void {
@@ -559,6 +611,10 @@ export class BimViewerEngine {
     const zoomMoved = this.stepZoomInertia();
     const camMoved = this.stepCameraAnimation();
     const controlsMoved = this.controls.update();
+
+    if (zoomMoved || camMoved || controlsMoved) {
+      this.markCameraMoving();
+    }
 
     if (this.renderRequested || zoomMoved || camMoved || controlsMoved) {
       this.renderRequested = false;
@@ -2389,8 +2445,38 @@ export class BimViewerEngine {
     );
   }
 
+  private getPickableVisibleMeshes(): THREE.Mesh[] {
+    const targets: THREE.Mesh[] = [];
+    for (const block of this.blocks.values()) {
+      const blockVisible = this.state.isolatedBlockId
+        ? this.state.isolatedBlockId === block.id
+        : block.visible;
+      if (!blockVisible) continue;
+      for (const batch of block.batches) {
+        const secVisible = this.state.isolatedSector
+          ? batch.sectorId === this.state.isolatedSector
+          : !this.state.hiddenSectors.has(batch.sectorId);
+        if (secVisible) {
+          targets.push(batch.mesh);
+        }
+      }
+    }
+    return targets;
+  }
+
   private handleCanvasClick(event: PointerEvent): void {
-    if (this.blocks.size === 0) return;
+    // Trava colisões do Raycaster caso a câmera ainda esteja em movimento (zoom/rotação/pan)
+    if (
+      this.isCameraMoving ||
+      this.isPointerDraggingCamera ||
+      Math.abs(this.zoomVelocity) > 1e-4 ||
+      this.blocks.size === 0
+    ) {
+      return;
+    }
+
+    const pickTargets = this.getPickableVisibleMeshes();
+    if (pickTargets.length === 0) return;
 
     const rect = this.canvas.getBoundingClientRect();
     const ndc = new THREE.Vector2(
@@ -2399,7 +2485,7 @@ export class BimViewerEngine {
     );
 
     this.raycaster.setFromCamera(ndc, this.activeCamera);
-    const hits = this.raycaster.intersectObjects(this.modelGroup.children, true);
+    const hits = this.raycaster.intersectObjects(pickTargets, false);
 
     let validHit: THREE.Intersection | null = null;
     let validCompositeId: string | null = null;
@@ -2977,11 +3063,14 @@ export class BimViewerEngine {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
     if (this.settleTimer) clearTimeout(this.settleTimer);
+    if (this.cameraSettleTimer) clearTimeout(this.cameraSettleTimer);
     this.resizeObserver.disconnect();
     this.controls.removeEventListener('start', this.onControlsStart);
+    this.controls.removeEventListener('end', this.onControlsEnd);
     this.controls.removeEventListener('change', this.onControlsChange);
     this.canvas.removeEventListener('wheel', this.onCanvasWheel, { capture: true });
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
 
     this.clearAll();

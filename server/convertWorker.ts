@@ -3,7 +3,7 @@ import path from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 import { buildGlbFromParsedScene } from '../src/bim/glbCodec';
 import { parseIfcBuffer } from '../src/bim/ifcParser';
-import type { ServerModelInfo } from '../src/types/bim';
+import type { ParsedBimScene, ServerModelInfo } from '../src/types/bim';
 
 export interface ConvertWorkerInput {
   jobId: string;
@@ -20,6 +20,31 @@ export type ConvertWorkerMessage =
   | { type: 'done'; model: ServerModelInfo }
   | { type: 'error'; error: string };
 
+async function readAndParseScoped(
+  input: ConvertWorkerInput,
+  emitProgress: (percent: number, stage: string) => void
+): Promise<{ scene: ParsedBimScene; measuredBytes: number }> {
+  let rawBuf: Buffer | null = await fs.promises.readFile(input.inputFilePath);
+  const measuredBytes = input.originalBytes || rawBuf.byteLength;
+  const arrayBuffer = rawBuf.buffer.slice(
+    rawBuf.byteOffset,
+    rawBuf.byteOffset + rawBuf.byteLength
+  ) as ArrayBuffer;
+  rawBuf = null;
+
+  const scene = await parseIfcBuffer({
+    blockId: input.modelId,
+    fileName: input.fileName,
+    fileSizeBytes: measuredBytes,
+    buffer: arrayBuffer,
+    onProgress: (pct, stage) => {
+      emitProgress(8 + (pct / 100) * 70, stage);
+    }
+  });
+
+  return { scene, measuredBytes };
+}
+
 async function run(): Promise<void> {
   const input = workerData as ConvertWorkerInput;
   const startedAt = Date.now();
@@ -34,22 +59,15 @@ async function run(): Promise<void> {
 
   try {
     emitProgress(5, 'Lendo arquivo IFC no worker dedicado');
-    const rawBuf = await fs.promises.readFile(input.inputFilePath);
-    const arrayBuffer = rawBuf.buffer.slice(rawBuf.byteOffset, rawBuf.byteOffset + rawBuf.byteLength);
-
-    const scene = await parseIfcBuffer({
-      blockId: input.modelId,
-      fileName: input.fileName,
-      fileSizeBytes: input.originalBytes || rawBuf.byteLength,
-      buffer: arrayBuffer,
-      onProgress: (pct, stage) => {
-        // Mapeia 0-100 do parser para 8-78% da conversão no servidor
-        emitProgress(8 + (pct / 100) * 70, stage);
-      }
-    });
+    let { scene, measuredBytes } = await readAndParseScoped(input, emitProgress);
 
     emitProgress(82, 'Quantizando e comprimindo geometria GLB (Meshopt)');
     const glbBytes = await buildGlbFromParsedScene(scene);
+
+    const summary = scene.summary;
+    // Descarta arrays temporários de malha antes da escrita em disco
+    scene.batches.length = 0;
+    scene = null as unknown as ParsedBimScene;
 
     emitProgress(95, 'Gravando arquivo GLB otimizado em disco');
     await fs.promises.mkdir(path.dirname(input.outputGlbPath), { recursive: true });
@@ -60,22 +78,21 @@ async function run(): Promise<void> {
     // Limpa arquivo temporário bruto após conversão bem-sucedida
     await fs.promises.unlink(input.inputFilePath).catch(() => undefined);
 
-    const originalBytes = input.originalBytes || rawBuf.byteLength;
     const savingsPercent =
-      originalBytes > 0
-        ? Math.round(((originalBytes - glbBytes.byteLength) / originalBytes) * 1000) / 10
+      measuredBytes > 0
+        ? Math.round(((measuredBytes - glbBytes.byteLength) / measuredBytes) * 1000) / 10
         : 0;
 
     const modelInfo: ServerModelInfo = {
       id: input.modelId,
       fileName: input.fileName,
       format: input.format,
-      originalBytes,
+      originalBytes: measuredBytes,
       glbBytes: glbBytes.byteLength,
       savingsPercent,
-      elementCount: scene.summary.elementCount,
-      elementsWithGeometry: scene.summary.elementsWithGeometry,
-      triangleCount: scene.summary.triangleCount,
+      elementCount: summary.elementCount,
+      elementsWithGeometry: summary.elementsWithGeometry,
+      triangleCount: summary.triangleCount,
       createdAtIso: new Date().toISOString(),
       durationMs: Math.max(1, Date.now() - startedAt)
     };

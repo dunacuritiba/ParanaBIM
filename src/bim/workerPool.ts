@@ -7,7 +7,13 @@ export interface FileParseTaskOptions {
   fileSizeBytes: number;
   buffer: ArrayBuffer;
   isDemo?: boolean;
+  encodeGlbForCache?: boolean;
   onProgress?: (percent: number, stage: string) => void;
+}
+
+export interface WorkerParseResult {
+  scene: ParsedBimScene;
+  glbBytes?: ArrayBuffer;
 }
 
 function resolveWasmBaseUrl(): string {
@@ -20,7 +26,7 @@ function resolveWasmBaseUrl(): string {
 /**
  * Dedicated per-file Web Worker Pool.
  * Strictly guarantees 1 dedicated Web Worker thread processes each file end-to-end
- * (preventing geometry corruption), while multiple selected files parse concurrently across threads.
+ * (keeping the browser UI thread completely free and preventing geometry corruption).
  */
 export class BimFileWorkerPool {
   readonly maxThreads: number;
@@ -37,7 +43,7 @@ export class BimFileWorkerPool {
     return this.activeCount;
   }
 
-  parseFile(options: FileParseTaskOptions): Promise<ParsedBimScene> {
+  parseFile(options: FileParseTaskOptions): Promise<WorkerParseResult> {
     return new Promise((resolve, reject) => {
       const startTask = () => {
         this.activeCount++;
@@ -58,7 +64,7 @@ export class BimFileWorkerPool {
             options.onProgress?.(data.percent, data.stage);
           } else if (data.type === 'result') {
             cleanup();
-            resolve(data.scene);
+            resolve({ scene: data.scene, glbBytes: data.glbBytes });
           } else if (data.type === 'error') {
             cleanup();
             reject(new Error(data.error));
@@ -77,6 +83,7 @@ export class BimFileWorkerPool {
           fileName: options.fileName,
           fileSizeBytes: options.fileSizeBytes,
           isDemo: options.isDemo,
+          encodeGlbForCache: options.encodeGlbForCache,
           wasmBaseUrl: resolveWasmBaseUrl(),
           buffer: options.buffer
         };
