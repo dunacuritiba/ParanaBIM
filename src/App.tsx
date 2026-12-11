@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { signOutGoogleGis } from './auth/googleGis';
+import {
+  clearAuthSession,
+  loadStoredAuthSession,
+  saveAuthSession,
+  type AuthSession
+} from './auth/prGovAuth';
 import { bimCache } from './bim/cache';
 import { generateAngledAnnexIfcBytes, generateSampleIfcBytes } from './bim/sampleIfc';
 import { bimWorkerPool } from './bim/workerPool';
+import { AuthGate } from './components/AuthGate';
 import { CalcToolbox } from './components/CalcToolbox';
 import { GeminiDrawer } from './components/GeminiDrawer';
 import { HelpModal } from './components/HelpModal';
@@ -58,7 +66,13 @@ function createClientId(): string {
     : `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
 }
 
-export function App() {
+function ParanaBimWorkspace({
+  user,
+  onSignOut
+}: {
+  user: AuthSession;
+  onSignOut: () => void;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const labelsLayerRef = useRef<HTMLDivElement>(null);
   const compassAxesRef = useRef<SVGGElement>(null);
@@ -654,6 +668,8 @@ export function App() {
       className={`app-shell${leftCollapsed ? ' left-collapsed' : ''}${rightCollapsed ? ' right-collapsed' : ''}`}
     >
       <TopHeader
+        user={user}
+        onSignOut={onSignOut}
         viewMode={viewMode}
         onViewModeChange={(m) => {
           setViewMode(m);
@@ -1094,4 +1110,36 @@ export function App() {
       </footer>
     </div>
   );
+}
+
+export function App() {
+  const [session, setSession] = useState<AuthSession | null>(() => loadStoredAuthSession());
+
+  useEffect(() => {
+    if (!session) return;
+    const timer = setInterval(() => {
+      if (Date.now() >= session.expMs) {
+        clearAuthSession();
+        setSession(null);
+      }
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [session]);
+
+  const handleAuthenticated = useCallback((next: AuthSession) => {
+    saveAuthSession(next);
+    setSession(next);
+  }, []);
+
+  const handleSignOut = useCallback(() => {
+    signOutGoogleGis(session?.email);
+    clearAuthSession();
+    setSession(null);
+  }, [session?.email]);
+
+  if (!session) {
+    return <AuthGate onAuthenticated={handleAuthenticated} />;
+  }
+
+  return <ParanaBimWorkspace user={session} onSignOut={handleSignOut} />;
 }
